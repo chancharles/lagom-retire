@@ -1,10 +1,8 @@
-import {
-  calculateCanadianTax,
-  getAccountInclusionRate,
-  solveGrossWithdrawal,
-} from './canadianTax';
+import { calculateCanadianTax } from './canadianTax';
 import {
   applyAccountBalanceCommands,
+  applyCommandsInOrder,
+  applyExpenseCommand,
   applyCashReserveDebitCommand,
   applyCashReserveRefillCommand,
   applyPortfolioCashDebitCommand,
@@ -14,7 +12,9 @@ import {
   generateCashReserveRefillCommand,
   generatePortfolioCashDebitCommand,
   generatePortfolioTradeCommand,
+  generateScheduledCommandsForStep,
 } from './accountLedger';
+import type { ExpenseCommand, ExpenseLedgerState } from './accountLedger';
 import { INITIAL_SIMULATION_PARAMS } from './config';
 import { describeHistoricalEra, findDailyMonthEndIndex } from './sp500';
 import type {
@@ -36,9 +36,9 @@ import type {
   OptimizerPriorityMetric,
   RebalanceMode,
   SimulationParams,
+  ScheduledExpenseCommand,
   StrategyComparisonRow,
   TradeTransaction,
-  WithdrawalAccountItem,
   YearStrategyResult,
   YearStrategySummary,
 } from './types';
@@ -46,6 +46,7 @@ import type {
 export interface SimulateCohortOptions {
   recordTransactions?: boolean;
   nasdaqLookup?: NasdaqLookup;
+  scheduledExpenses?: ScheduledExpenseCommand[];
 }
 
 export const DEFAULT_PARAMS: SimulationParams = INITIAL_SIMULATION_PARAMS;
@@ -215,19 +216,6 @@ function recordNonRegRealizedGain(
   return { realizedGain, nextNonRegAcb };
 }
 
-function formatAccountLabel(acct: AccountType | 'cash_reserve'): string {
-  switch (acct) {
-    case 'non_reg':
-      return 'Non-Reg';
-    case 'tfsa':
-      return 'TFSA';
-    case 'rrsp':
-      return 'RRSP';
-    case 'cash_reserve':
-      return '5-Yr Reserve';
-  }
-}
-
 function getRemainingAccountBalances(
   accountBalances: Record<AccountType, number>,
   cashReserve: number,
@@ -252,10 +240,18 @@ type TradeCallback = (
   detail: string | undefined,
   equitiesAfterNominal: number,
   cashAfterNominal: number,
-  extra?: Pick<
+  extra?: Partial<Pick<
     TradeTransaction,
-    'withdrawalBreakdown' | 'remainingAccounts' | 'taxBreakdown'
-  >,
+    | 'withdrawalBreakdown'
+    | 'remainingAccounts'
+    | 'taxBreakdown'
+    | 'date'
+    | 'appliedDate'
+    | 'commandId'
+    | 'commandSource'
+    | 'requestedNominal'
+    | 'unfundedNominal'
+  >>,
 ) => void;
 
 function executePortfolioTrade(
@@ -458,6 +454,7 @@ interface StepMonthContext {
   dipBuyAthSellState: DipBuyAthSellState;
   params: SimulationParams;
   nasdaqLookup?: NasdaqLookup;
+  scheduledExpenses?: ScheduledExpenseCommand[];
   onTrade?: TradeCallback;
   income?: IncomeAccumulator;
 }
@@ -733,6 +730,7 @@ function makeStubRecorder(
       cashReal: cashAfter / cpiFactor,
       sp500Close: close,
       reason,
+      commandSource: 'strategy',
       remainingAccounts: getRemainingAccountBalances(
         accountBalances,
         cashReserve,
@@ -797,6 +795,10 @@ function applyMonthlyCashflowsAndRebalance(input: {
   spendingScale: number;
   canRebalance: boolean;
   onTrade?: TradeCallback;
+  scheduledExpenses?: ScheduledExpenseCommand[];
+  expenseOnly?: boolean;
+  expenseCommand?: ScheduledExpenseCommand;
+  cpiFactorOverride?: number;
 }): {
   equities: number;
   cashReserve: number;
@@ -837,7 +839,7 @@ function applyMonthlyCashflowsAndRebalance(input: {
   let accountBalances = { ...input.accountBalances };
 
   // Reset annual YTD taxable income & investment income at the start of each 12-month retirement year
-  if (monthOffset % 12 === 1) {
+  if (!input.expenseOnly && monthOffset % 12 === 1) {
     ytdTaxableIncomeReal = 0;
     ytdNonRegInterestNominal = 0;
     ytdNonRegDividendsNominal = 0;
@@ -845,7 +847,7 @@ function applyMonthlyCashflowsAndRebalance(input: {
   }
 
   // 3. Inflation factor & monthly spending need
-  const cpiFactor = Math.pow(1 + params.inflationRate, monthOffset / 12);
+  const cpiFactor = input.cpiFactorOverride ?? Math.pow(1 + params.inflationRate, monthOffset / 12);
   const yearNumber = Math.ceil(monthOffset / 12);
   const onTrade: TradeCallback | undefined = recordTrade
     ? (type, amount, reason, detail, equitiesAfter, cashAfter, extra) =>
@@ -861,6 +863,7 @@ function applyMonthlyCashflowsAndRebalance(input: {
 
   // Guardrails adjustment at the start of each retirement year (after Year 1)
   if (
+    !input.expenseOnly &&
     (params.withdrawalStrategy === 'guardrails' ||
       params.withdrawalStrategy === 'cash_bucket_guardrails') &&
     monthOffset > 12 &&
@@ -877,223 +880,88 @@ function applyMonthlyCashflowsAndRebalance(input: {
     }
   }
 
-  const grossSpendNominal = (params.annualSpendingCad / 12) * cpiFactor * spendingScale;
+  const grossSpendNominal = input.expenseOnly
+    ? 0
+    : (params.annualSpendingCad / 12) * cpiFactor * spendingScale;
   const cppOasOffsetNominal =
-    yearNumber >= params.cppOasStartYear
+    !input.expenseOnly && yearNumber >= params.cppOasStartYear
       ? (params.cppOasAnnualCad / 12) * cpiFactor
       : 0;
   const otherIncomeOffsetNominal =
-    yearNumber >= params.otherIncomeStartYear
+    !input.expenseOnly && yearNumber >= params.otherIncomeStartYear
       ? (params.otherIncomeAnnualCad / 12) * cpiFactor
       : 0;
   const totalPensionOffsetNominal = cppOasOffsetNominal + otherIncomeOffsetNominal;
   // CPP/OAS and Other Income (DB/pension) are 100% taxable ordinary income filling bottom brackets
   ytdTaxableIncomeReal += totalPensionOffsetNominal / cpiFactor;
-  const netNeededNominal = Math.max(0, grossSpendNominal - totalPensionOffsetNominal);
+  const netNeededNominal = input.expenseOnly
+    ? 0
+    : Math.max(0, grossSpendNominal - totalPensionOffsetNominal);
 
-  // 4. Determine funding source
-  let fundingSource: FundingSource = netNeededNominal === 0 ? 'cpp_oas' : 'portfolio';
-  let withdrawnNominal = netNeededNominal;
-  let depleted = false;
-  const withdrawalItems: WithdrawalAccountItem[] = [];
-
-  const drawFromInvestable = (netAmountNominal: number): number => {
-    const available = equities + undeployedCash;
-    if (available <= 0.01 || netAmountNominal <= 0.01) return 0;
-
-    const eqShare = equities / available;
-    let remainingNetReal = netAmountNominal / cpiFactor;
-    let totalNetDelivered = 0;
-
-    for (const acct of params.withdrawalOrder) {
-      if (remainingNetReal <= 0.01 / cpiFactor) break;
-      const balNominal = accountBalances[acct];
-      if (balNominal <= 0.01) continue;
-
-      const balReal = balNominal / cpiFactor;
-      const gainRatio =
-        acct === 'non_reg' && balNominal > 0.01
-          ? Math.max(0, 1 - nonRegAcb / balNominal)
-          : 0;
-      const inclusionRate = getAccountInclusionRate(acct, gainRatio);
-      const solved = solveGrossWithdrawal({
-        targetNetReal: remainingNetReal,
-        maxGrossReal: balReal,
-        ytdTaxableIncomeReal,
-        inclusionRate,
-        province: params.province,
-        filingStatus: params.filingStatus,
-      });
-
-      const grossTakenNominal = Math.min(balNominal, solved.grossReal * cpiFactor);
-      const netDeliveredNominal = solved.netReal * cpiFactor;
-
-      if (acct === 'non_reg' && balNominal > 0.01) {
-        nonRegAcb *= Math.max(0, 1 - grossTakenNominal / balNominal);
-      }
-      ytdTaxableIncomeReal += solved.taxableAddedReal;
-      totalNetDelivered += netDeliveredNominal;
-      remainingNetReal = Math.max(0, remainingNetReal - solved.netReal);
-
-      if (grossTakenNominal > 0.01) {
-        const eqSoldNominal = Math.min(equities, grossTakenNominal * eqShare);
-        if (eqSoldNominal > 0.01) {
-          const acctLabel = formatAccountLabel(acct);
-          const next = executePortfolioTrade(
-            { equities, undeployedCash },
-            {
-              type: 'sell',
-              amount: eqSoldNominal,
-              reason: `Sell for Expense (${acctLabel})`,
-              detail: `Sold equities in ${acctLabel} to fund monthly expense withdrawal`,
-            },
-            onTrade,
-            'expense_sell',
-          );
-          equities = next.equities;
-          undeployedCash = next.undeployedCash;
-        }
-        const expenseDebit = generatePortfolioCashDebitCommand(
-          grossTakenNominal,
-          'expense_withdrawal',
-        );
-        if (expenseDebit) {
-          undeployedCash = applyPortfolioCashDebitCommand(
-            { equities, undeployedCash },
-            expenseDebit,
-          ).undeployedCash;
-        }
-        accountBalances = applyAccountBalanceCommands(
-          accountBalances,
-          generateAccountBalanceCommands(
-            [{ account: acct, amount: grossTakenNominal }],
-            'withdrawal',
-          ),
-        );
-        withdrawalItems.push({
-          account: acct,
-          grossNominal: grossTakenNominal,
-          grossReal: grossTakenNominal / cpiFactor,
-          netNominal: netDeliveredNominal,
-          netReal: netDeliveredNominal / cpiFactor,
-        });
-      }
-    }
-
-    return totalNetDelivered;
+  // Generate the period's recurring and scheduled commands before applying them through the ledger.
+  const recurringCommand: ExpenseCommand = {
+    description: 'Expense Withdrawal',
+    amountNominal: netNeededNominal,
+    source: 'strategy',
   };
+  const initialLedgerState = (): ExpenseLedgerState => ({
+    equities,
+    undeployedCash,
+    cashReserve,
+    accountBalances,
+    nonRegAcb,
+    ytdTaxableIncomeReal,
+  });
+  const recurringResult = applyExpenseCommand({
+    command: recurringCommand,
+    state: initialLedgerState(),
+    params,
+    cpiFactor,
+    localDrawdown,
+    onTrade,
+  });
+  let ledgerState = recurringResult.state;
+  let fundingSource: FundingSource = netNeededNominal === 0 ? 'cpp_oas' : recurringResult.fundingSource;
+  let withdrawnNominal = netNeededNominal === 0 ? 0 : recurringResult.fundedNominal;
+  let depleted = recurringResult.depleted;
 
-  if (netNeededNominal > 0) {
-    let preferCashReserve = false;
-
-    if (params.cashReserveMode === 'spend_first') {
-      preferCashReserve = cashReserve > 0.01;
-    } else if (
-      params.withdrawalStrategy === 'cash_bucket' ||
-      params.withdrawalStrategy === 'cash_bucket_guardrails'
-    ) {
-      // Volatility shield: draw from cash bucket when S&P 500 is down beyond threshold
-      preferCashReserve =
-        cashReserve > 0.01 && localDrawdown <= params.bucketDrawdownThreshold;
-    }
-
-    if (preferCashReserve && cashReserve > 0.01) {
-      const fromCash = Math.min(cashReserve, netNeededNominal);
-      const reserveDebit = generateCashReserveDebitCommand(fromCash, 'expense_withdrawal');
-      if (reserveDebit) {
-        cashReserve = applyCashReserveDebitCommand(cashReserve, reserveDebit);
-      }
-      if (fromCash > 0.01) {
-        withdrawalItems.push({
-          account: 'cash_reserve',
-          grossNominal: fromCash,
-          grossReal: fromCash / cpiFactor,
-          netNominal: fromCash,
-          netReal: fromCash / cpiFactor,
-        });
-      }
-      const remainder = netNeededNominal - fromCash;
-      if (remainder > 0.01) {
-        const fromPort = drawFromInvestable(remainder);
-        withdrawnNominal = fromCash + fromPort;
-        fundingSource = fromPort > 0.01 ? 'mixed' : 'cash_reserve';
-        if (withdrawnNominal + 1 < netNeededNominal) {
-          depleted = true;
-          fundingSource = 'depleted';
-        }
-      } else {
-        withdrawnNominal = fromCash;
-        fundingSource = 'cash_reserve';
-      }
-    } else {
-      const fromPort = drawFromInvestable(netNeededNominal);
-      const remainder = netNeededNominal - fromPort;
-      if (remainder > 0.01) {
-        if (cashReserve > 0.01) {
-          const fromCash = Math.min(cashReserve, remainder);
-          const reserveDebit = generateCashReserveDebitCommand(fromCash, 'expense_withdrawal');
-          if (reserveDebit) {
-            cashReserve = applyCashReserveDebitCommand(cashReserve, reserveDebit);
-          }
-          if (fromCash > 0.01) {
-            withdrawalItems.push({
-              account: 'cash_reserve',
-              grossNominal: fromCash,
-              grossReal: fromCash / cpiFactor,
-              netNominal: fromCash,
-              netReal: fromCash / cpiFactor,
-            });
-          }
-          withdrawnNominal = fromPort + fromCash;
-          fundingSource = fromPort > 0.01 ? 'mixed' : 'cash_reserve';
-          if (withdrawnNominal + 1 < netNeededNominal) {
-            depleted = true;
-            fundingSource = 'depleted';
-          }
-        } else {
-          withdrawnNominal = fromPort;
-          depleted = true;
-          fundingSource = 'depleted';
-        }
-      } else {
-        withdrawnNominal = fromPort;
-        fundingSource = 'portfolio';
-      }
-    }
+  const scheduledCommands: ExpenseCommand[] = [
+    ...(input.scheduledExpenses ?? []).map((command) => ({ ...command, source: 'scheduled' as const })),
+    ...(input.expenseCommand ? [{ ...input.expenseCommand, source: 'scheduled' as const }] : []),
+  ];
+  const scheduledResults = applyCommandsInOrder(scheduledCommands, (command) => {
+    const result = applyExpenseCommand({
+      command,
+      state: ledgerState,
+      params,
+      cpiFactor,
+      localDrawdown,
+      onTrade,
+    });
+    ledgerState = result.state;
+    return result;
+  });
+  const scheduledWithdrawalNominal = scheduledResults.reduce(
+    (sum, result) => sum + result.fundedNominal,
+    0,
+  );
+  depleted ||= scheduledResults.some((result) => result.depleted);
+  if (input.expenseOnly && scheduledResults.length > 0) {
+    fundingSource = scheduledResults[scheduledResults.length - 1].fundingSource;
   }
-
-  if (onTrade && withdrawalItems.length > 0) {
-    const totalGrossNominal = withdrawalItems.reduce(
-      (sum, item) => sum + item.grossNominal,
-      0,
-    );
-    onTrade(
-      'withdrawal',
-      totalGrossNominal,
-      'Expense Withdrawal',
-      undefined,
-      equities,
-      undeployedCash,
-      {
-        withdrawalBreakdown: withdrawalItems,
-        remainingAccounts: {
-          nonRegNominal: accountBalances.non_reg,
-          tfsaNominal: accountBalances.tfsa,
-          rrspNominal: accountBalances.rrsp,
-          cashReserveNominal: cashReserve,
-          nonRegReal: accountBalances.non_reg / cpiFactor,
-          tfsaReal: accountBalances.tfsa / cpiFactor,
-          rrspReal: accountBalances.rrsp / cpiFactor,
-          cashReserveReal: cashReserve / cpiFactor,
-        },
-      },
-    );
-  }
+  withdrawnNominal += scheduledWithdrawalNominal;
+  equities = ledgerState.equities;
+  undeployedCash = ledgerState.undeployedCash;
+  cashReserve = ledgerState.cashReserve;
+  accountBalances = ledgerState.accountBalances;
+  nonRegAcb = ledgerState.nonRegAcb;
+  ytdTaxableIncomeReal = ledgerState.ytdTaxableIncomeReal;
 
   // 5. Optional Cash Reserve Refill when market is healthy (Dynamic Bucket mode)
   const targetCashReal = params.cashReserveCad;
   const targetCashNominal = targetCashReal * cpiFactor;
   const shouldAutoRefill =
+    !input.expenseOnly &&
     params.cashReserveMode === 'dynamic_bucket' &&
     (params.withdrawalStrategy === 'cash_bucket' ||
       params.withdrawalStrategy === 'cash_bucket_guardrails') &&
@@ -1134,7 +1002,7 @@ function applyMonthlyCashflowsAndRebalance(input: {
   // 6. Rebalancing (between Equities and Portfolio Cash)
   const targetEqWeight = getTargetEquityWeight(params, monthOffset);
   const investableActive = equities + undeployedCash;
-  if (canRebalance && investableActive > 1) {
+  if (!input.expenseOnly && canRebalance && investableActive > 1) {
     const glidepathTotalMonths = Math.max(1, Math.round(params.glidepathYears * 12));
     const glidepathInterval = Math.max(1, Math.round(params.glidepathStepMonths));
     const glidepathElapsed = monthOffset - getEffectiveInitialWaitMonths(params);
@@ -1187,7 +1055,7 @@ function applyMonthlyCashflowsAndRebalance(input: {
   }
 
   // 7. Annual Non-Reg Tax Settlement (interest, dividends, and realized capital gains)
-  if (monthOffset % 12 === 0) {
+  if (!input.expenseOnly && monthOffset % 12 === 0) {
     flushIncomeEvents(income, onTrade, equities, undeployedCash, false);
     const interestReal = ytdNonRegInterestNominal / cpiFactor;
     const dividendsReal = ytdNonRegDividendsNominal / cpiFactor;
@@ -1827,6 +1695,7 @@ function stepSingleMonth(ctx: StepMonthContext): StepMonthOutput {
     spendingScale,
     canRebalance,
     onTrade,
+    scheduledExpenses: ctx.scheduledExpenses,
     income: ctx.income,
   });
 
@@ -1916,6 +1785,7 @@ function simulateCohortDaily(
       sp500Close: startDay.close,
       reason: initialBuckets.trade.reason,
       detail: initialBuckets.trade.detail,
+      commandSource: 'strategy',
       remainingAccounts: getRemainingAccountBalances(accountBalances, cashReserve, 1),
     });
   }
@@ -2020,6 +1890,9 @@ function simulateCohortDaily(
   let dayInMonth = 0;
   let lastDay: { date: string; ym: string; close: number } = startDay;
   let lastCpiDaily = 1;
+  let scheduledWithdrawalNominalThisMonth = 0;
+  let scheduledWithdrawalRealThisMonth = 0;
+  let scheduledDepletedThisMonth = false;
 
   for (
     let d = dailyStartIdx + 1;
@@ -2099,7 +1972,7 @@ function simulateCohortDaily(
           cashAfterNominal,
           extra,
         ) => {
-          if (type !== 'wait' && amountNominal <= 0.01) return;
+          if (type !== 'wait' && amountNominal <= 0.01 && !extra?.commandId) return;
           transactions.push({
             type,
             date: day.date,
@@ -2112,6 +1985,7 @@ function simulateCohortDaily(
             cashReal: cashAfterNominal / cpiFactorDaily,
             sp500Close: day.close,
             reason,
+            commandSource: 'strategy',
             remainingAccounts: getRemainingAccountBalances(
               accountBalances,
               cashReserve,
@@ -2372,6 +2246,52 @@ function simulateCohortDaily(
       }
     }
 
+    const scheduledCommandsForDay = generateScheduledCommandsForStep(
+      options?.scheduledExpenses ?? [],
+      day.date,
+      'daily',
+      dailySeries[d - 1]?.date ?? startDay.date,
+    );
+    for (const command of day.isMonthEnd ? [] : scheduledCommandsForDay) {
+      const expenseOut = applyMonthlyCashflowsAndRebalance({
+        params,
+        monthOffset,
+        ym: day.ym,
+        close: day.close,
+        localDrawdown,
+        equities,
+        cashReserve,
+        undeployedCash,
+        accountBalances,
+        nonRegAcb,
+        ytdTaxableIncomeReal,
+        ytdNonRegInterestNominal,
+        ytdNonRegDividendsNominal,
+        ytdNonRegRealizedCapGainsNominal,
+        realPeak,
+        spendingScale,
+        canRebalance: false,
+        onTrade: recordDailyTrade,
+        expenseOnly: true,
+        expenseCommand: command,
+        cpiFactorOverride: cpiFactorDaily,
+      });
+      equities = expenseOut.equities;
+      cashReserve = expenseOut.cashReserve;
+      undeployedCash = expenseOut.undeployedCash;
+      accountBalances = expenseOut.accountBalances;
+      nonRegAcb = expenseOut.nonRegAcb;
+      ytdTaxableIncomeReal = expenseOut.ytdTaxableIncomeReal;
+      realPeak = expenseOut.realPeak;
+      scheduledWithdrawalNominalThisMonth += expenseOut.snapshot.withdrawalNominal;
+      scheduledWithdrawalRealThisMonth += expenseOut.snapshot.withdrawalReal;
+      scheduledDepletedThisMonth ||= expenseOut.depleted;
+      if (expenseOut.depleted && survived) {
+        survived = false;
+        depletionYear = Math.ceil((monthOffset + dayInMonth / daysInMonth) / 12);
+      }
+    }
+
     const totalNominalDaily = equities + cashReserve + undeployedCash;
     const totalRealDaily = totalNominalDaily / cpiFactorDaily;
     if (totalNominalDaily < minTotalNominal) {
@@ -2456,6 +2376,7 @@ function simulateCohortDaily(
         spendingScale,
         canRebalance: canRebalanceMonthEnd,
         onTrade: recordDailyTrade,
+        scheduledExpenses: scheduledCommandsForDay,
         income,
       });
 
@@ -2476,7 +2397,18 @@ function simulateCohortDaily(
         ytdNonRegRealizedCapGainsNominal = 0;
       }
 
-      const snap = cashflowOut.snapshot;
+      const snap: MonthlySnapshot = {
+        ...cashflowOut.snapshot,
+        withdrawalNominal:
+          cashflowOut.snapshot.withdrawalNominal + scheduledWithdrawalNominalThisMonth,
+        withdrawalReal:
+          cashflowOut.snapshot.withdrawalReal + scheduledWithdrawalRealThisMonth,
+        ...(scheduledDepletedThisMonth ? { fundingSource: 'depleted' as const } : {}),
+      };
+      scheduledWithdrawalNominalThisMonth = 0;
+      scheduledWithdrawalRealThisMonth = 0;
+      const stepDepleted = cashflowOut.depleted || scheduledDepletedThisMonth;
+      scheduledDepletedThisMonth = false;
       snapshots.push(snap);
       totalWithdrawnReal += snap.withdrawalReal;
 
@@ -2498,7 +2430,7 @@ function simulateCohortDaily(
         currentUnderwater = 0;
       }
 
-      if (cashflowOut.depleted && survived) {
+      if (stepDepleted && survived) {
         survived = false;
         depletionYear = snap.yearNumber;
       }
@@ -2609,6 +2541,7 @@ export function simulateCohort(
       sp500Close: startPoint.close,
       reason: initialBuckets.trade.reason,
       detail: initialBuckets.trade.detail,
+      commandSource: 'strategy',
       remainingAccounts: getRemainingAccountBalances(accountBalances, cashReserve, 1),
     });
   }
@@ -2702,6 +2635,11 @@ export function simulateCohort(
   for (let m = 1; m <= simMonths; m += 1) {
     const point = series[startIdx + m];
     const cpiFactor = Math.pow(1 + params.inflationRate, m / 12);
+    const scheduledExpenses = generateScheduledCommandsForStep(
+      options?.scheduledExpenses ?? [],
+      point.ym,
+      'monthly',
+    );
     const out = stepSingleMonth({
       monthOffset: m,
       point,
@@ -2728,10 +2666,11 @@ export function simulateCohort(
       dipBuyAthSellState,
       params,
       nasdaqLookup,
+      scheduledExpenses,
       income,
       onTrade: transactions
         ? (type, amountNominal, reason, detail, equitiesAfterNominal, cashAfterNominal, extra) => {
-            if (type !== 'wait' && amountNominal <= 0.01) return;
+            if (type !== 'wait' && amountNominal <= 0.01 && !extra?.commandId) return;
             transactions.push({
               type,
               date: point.ym,
@@ -2744,6 +2683,7 @@ export function simulateCohort(
               cashReal: cashAfterNominal / cpiFactor,
               sp500Close: point.close,
               reason,
+              commandSource: 'strategy',
               ...(detail ? { detail } : {}),
               ...(extra ?? {}),
             });

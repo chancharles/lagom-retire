@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAccountBalanceCommands,
+  applyCommandsInOrder,
   applyCashReserveDebitCommand,
   applyCashReserveRefillCommand,
   applyPortfolioCashDebitCommand,
@@ -10,6 +11,7 @@ import {
   generateCashReserveRefillCommand,
   generatePortfolioCashDebitCommand,
   generatePortfolioTradeCommand,
+  generateScheduledCommandsForStep,
 } from './accountLedger';
 
 describe('account balance commands', () => {
@@ -104,5 +106,30 @@ describe('account balance commands', () => {
     const command = generateCashReserveDebitCommand(12, 'tax_payment');
     expect(command).toEqual({ amount: 12, reason: 'tax_payment' });
     expect(applyCashReserveDebitCommand(10, command!)).toBe(0);
+  });
+
+  it('selects scheduled commands by exact day or simulation month and preserves date order', () => {
+    const commands = [
+      { id: 'later', date: '2000-04-27', description: 'Later', amountNominal: 20 },
+      { id: 'weekend', date: '2000-04-15', description: 'Weekend', amountNominal: 5 },
+      { id: 'march', date: '2000-03-15', description: 'March', amountNominal: 10 },
+      { id: 'earlier', date: '2000-04-03', description: 'Earlier', amountNominal: 15 },
+    ];
+
+    expect(generateScheduledCommandsForStep(commands, '2000-04-03', 'daily').map((x) => x.id)).toEqual(['earlier']);
+    expect(generateScheduledCommandsForStep(commands, '2000-04-17', 'daily', '2000-04-14').map((x) => x.id)).toEqual(['weekend']);
+    expect(generateScheduledCommandsForStep(commands, '2000-04', 'monthly').map((x) => x.id)).toEqual(['earlier', 'weekend', 'later']);
+  });
+
+  it('applies generated commands only after generation and keeps their order', () => {
+    const generated = ['strategy command', 'scheduled expense'];
+    const applied: string[] = [];
+    const results = applyCommandsInOrder(generated, (command) => {
+      applied.push(command);
+      return `${command} applied`;
+    });
+
+    expect(applied).toEqual(generated);
+    expect(results).toEqual(['strategy command applied', 'scheduled expense applied']);
   });
 });

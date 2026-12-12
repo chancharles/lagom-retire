@@ -4,11 +4,53 @@ import type {
   OptimizerEvaluationScope,
   OptimizerPriorityMetric,
   SimulationParams,
+  ScheduledExpenseCommand,
   YearStrategyResult,
 } from '../engine/types';
 
 export const PARAMS_STORAGE_KEY = 'lagom-retire.simulationParams.v1';
 export const GRID_SEARCH_STORAGE_KEY = 'lagom-retire.gridSearchResult.v1';
+export const SCHEDULED_EXPENSES_STORAGE_KEY = 'lagom-retire.scheduledExpenses.v1';
+
+export function loadScheduledExpenses(): ScheduledExpenseCommand[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(SCHEDULED_EXPENSES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is ScheduledExpenseCommand => {
+      if (typeof item !== 'object' || item === null) return false;
+      const command = item as Record<string, unknown>;
+      return (
+        typeof command.id === 'string' &&
+        typeof command.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
+        !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`)) &&
+        typeof command.description === 'string' &&
+        command.description.trim().length > 0 &&
+        typeof command.amountNominal === 'number' &&
+        Number.isFinite(command.amountNominal) &&
+        command.amountNominal > 0
+      );
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function saveScheduledExpenses(commands: ScheduledExpenseCommand[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (commands.length === 0) {
+      window.localStorage.removeItem(SCHEDULED_EXPENSES_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(SCHEDULED_EXPENSES_STORAGE_KEY, JSON.stringify(commands));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
 
 export interface SavedGridSearch {
   year: number;

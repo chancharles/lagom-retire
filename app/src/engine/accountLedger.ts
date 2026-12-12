@@ -1,8 +1,67 @@
-import type { AccountType } from './types';
+import type {
+  AccountType,
+  ScheduledExpenseCommand,
+  SimulationGranularity,
+  SimulationParams,
+} from './types';
+import {
+  getAccountInclusionRate,
+  solveGrossWithdrawal,
+} from './canadianTax';
+import type {
+  FundingSource,
+  RemainingAccountBalances,
+  TradeTransaction,
+  WithdrawalAccountItem,
+} from './types';
+
+/** Select user-scheduled commands due in the current simulation step. */
+export function generateScheduledCommandsForStep(
+  commands: readonly ScheduledExpenseCommand[],
+  stepDate: string,
+  granularity: SimulationGranularity,
+  previousStepDate?: string,
+): ScheduledExpenseCommand[] {
+  const stepKey = granularity === 'daily' ? stepDate : stepDate.slice(0, 7);
+  return commands
+    .filter((command) => {
+      const dateParts = command.date.split('-').map(Number);
+      const isValidDate =
+        /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
+        dateParts.length === 3 &&
+        new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]))
+          .toISOString()
+          .startsWith(command.date);
+      if (
+        !isValidDate ||
+        !command.id ||
+        !command.description.trim() ||
+        !Number.isFinite(command.amountNominal) ||
+        command.amountNominal <= 0
+      ) return false;
+      if (granularity === 'daily') {
+        return previousStepDate
+          ? command.date <= stepDate && command.date > previousStepDate
+          : command.date === stepDate;
+      }
+      return command.date.slice(0, 7) === stepKey;
+    })
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((command) => ({ ...command, appliedDate: stepDate }));
+}
 
 export interface PortfolioBalances {
   equities: number;
   undeployedCash: number;
+}
+
+/** Apply a generated command batch in order, returning each application result. */
+export function applyCommandsInOrder<Command, Result>(
+  commands: readonly Command[],
+  applyCommand: (command: Command, index: number) => Result,
+): Result[] {
+  return commands.map(applyCommand);
 }
 
 export interface PortfolioTradeCommand {
@@ -141,4 +200,275 @@ export function applyAccountBalanceCommands(
     },
     { ...balances },
   );
+}
+
+export interface ExpenseCommand {
+  id?: string;
+  date?: string;
+  appliedDate?: string;
+  description: string;
+  amountNominal: number;
+  source: 'strategy' | 'scheduled';
+}
+
+export interface ExpenseLedgerState extends PortfolioBalances {
+  cashReserve: number;
+  accountBalances: Record<AccountType, number>;
+  nonRegAcb: number;
+  ytdTaxableIncomeReal: number;
+}
+
+export interface ExpenseCommandResult {
+  state: ExpenseLedgerState;
+  fundedNominal: number;
+  unfundedNominal: number;
+  grossWithdrawnNominal: number;
+  fundingSource: FundingSource;
+  depleted: boolean;
+  withdrawalBreakdown: WithdrawalAccountItem[];
+}
+
+interface ApplyExpenseCommandInput {
+  command: ExpenseCommand;
+  state: ExpenseLedgerState;
+  params: Pick<
+    SimulationParams,
+    | 'withdrawalOrder'
+    | 'withdrawalStrategy'
+    | 'cashReserveMode'
+    | 'bucketDrawdownThreshold'
+    | 'province'
+    | 'filingStatus'
+  >;
+  cpiFactor: number;
+  localDrawdown: number;
+  onTrade?: (
+    type: TradeTransaction['type'],
+    amountNominal: number,
+    reason: string,
+    detail: string | undefined,
+    equitiesAfterNominal: number,
+    cashAfterNominal: number,
+    extra?: Partial<Pick<TradeTransaction,
+      | 'withdrawalBreakdown'
+      | 'remainingAccounts'
+      | 'commandId'
+      | 'commandSource'
+      | 'requestedNominal'
+      | 'unfundedNominal'
+      | 'date'
+      | 'appliedDate'
+    >>,
+  ) => void;
+}
+
+function remainingBalances(
+  balances: Record<AccountType, number>,
+  cashReserve: number,
+  cpiFactor: number,
+): RemainingAccountBalances {
+  return {
+    nonRegNominal: balances.non_reg,
+    tfsaNominal: balances.tfsa,
+    rrspNominal: balances.rrsp,
+    cashReserveNominal: cashReserve,
+    nonRegReal: balances.non_reg / cpiFactor,
+    tfsaReal: balances.tfsa / cpiFactor,
+    rrspReal: balances.rrsp / cpiFactor,
+    cashReserveReal: cashReserve / cpiFactor,
+  };
+}
+
+function accountLabel(account: AccountType): string {
+  switch (account) {
+    case 'non_reg': return 'Non-Reg';
+    case 'tfsa': return 'TFSA';
+    case 'rrsp': return 'RRSP';
+  }
+}
+
+/** Apply an expense command through the configured, tax-aware withdrawal order. */
+export function applyExpenseCommand({
+  command,
+  state,
+  params,
+  cpiFactor,
+  localDrawdown,
+  onTrade,
+}: ApplyExpenseCommandInput): ExpenseCommandResult {
+  let { equities, undeployedCash, cashReserve, nonRegAcb, ytdTaxableIncomeReal } = state;
+  let accountBalances = { ...state.accountBalances };
+  const withdrawalBreakdown: WithdrawalAccountItem[] = [];
+  const startingAmount = Math.max(0, command.amountNominal);
+  const eqShare = equities + undeployedCash > 0.01
+    ? equities / (equities + undeployedCash)
+    : 0;
+  let fundedNominal = 0;
+
+  const drawFromInvestable = (netAmountNominal: number): number => {
+    let remainingNetReal = netAmountNominal / cpiFactor;
+    let totalNetDelivered = 0;
+    for (const account of params.withdrawalOrder) {
+      if (remainingNetReal <= 0.01 / cpiFactor) break;
+      const balanceNominal = accountBalances[account];
+      if (balanceNominal <= 0.01) continue;
+      const balanceReal = balanceNominal / cpiFactor;
+      const gainRatio = account === 'non_reg' && balanceNominal > 0.01
+        ? Math.max(0, 1 - nonRegAcb / balanceNominal)
+        : 0;
+      const solved = solveGrossWithdrawal({
+        targetNetReal: remainingNetReal,
+        maxGrossReal: balanceReal,
+        ytdTaxableIncomeReal,
+        inclusionRate: getAccountInclusionRate(account, gainRatio),
+        province: params.province,
+        filingStatus: params.filingStatus,
+      });
+      const grossTakenNominal = Math.min(balanceNominal, solved.grossReal * cpiFactor);
+      const netDeliveredNominal = solved.netReal * cpiFactor;
+      if (account === 'non_reg' && balanceNominal > 0.01) {
+        nonRegAcb *= Math.max(0, 1 - grossTakenNominal / balanceNominal);
+      }
+      ytdTaxableIncomeReal += solved.taxableAddedReal;
+      totalNetDelivered += netDeliveredNominal;
+      remainingNetReal = Math.max(0, remainingNetReal - solved.netReal);
+
+      if (grossTakenNominal > 0.01) {
+        const eqSold = Math.min(equities, grossTakenNominal * eqShare);
+        if (eqSold > 0.01) {
+          const label = accountLabel(account);
+          const appliedSell = applyPortfolioTradeCommand(
+            { equities, undeployedCash },
+            { type: 'sell', amount: eqSold, reason: `Sell for Expense (${label})` },
+          );
+          equities = appliedSell.balances.equities;
+          undeployedCash = appliedSell.balances.undeployedCash;
+          onTrade?.(
+            'expense_sell',
+            appliedSell.appliedAmount,
+            `Sell for Expense (${label})`,
+            `Sold equities in ${label} to fund ${command.description}`,
+            equities,
+            undeployedCash,
+            { remainingAccounts: remainingBalances(accountBalances, cashReserve, cpiFactor) },
+          );
+        }
+        const cashDebit = generatePortfolioCashDebitCommand(grossTakenNominal, 'expense_withdrawal');
+        if (cashDebit) {
+          undeployedCash = applyPortfolioCashDebitCommand(
+            { equities, undeployedCash },
+            cashDebit,
+          ).undeployedCash;
+        }
+        accountBalances = applyAccountBalanceCommands(
+          accountBalances,
+          generateAccountBalanceCommands([{ account, amount: grossTakenNominal }], 'withdrawal'),
+        );
+        withdrawalBreakdown.push({
+          account,
+          grossNominal: grossTakenNominal,
+          grossReal: grossTakenNominal / cpiFactor,
+          netNominal: netDeliveredNominal,
+          netReal: netDeliveredNominal / cpiFactor,
+        });
+      }
+    }
+    return totalNetDelivered;
+  };
+
+  const preferCashReserve = params.cashReserveMode === 'spend_first'
+    ? cashReserve > 0.01
+    : (params.withdrawalStrategy === 'cash_bucket' ||
+        params.withdrawalStrategy === 'cash_bucket_guardrails') &&
+      cashReserve > 0.01 &&
+      localDrawdown <= params.bucketDrawdownThreshold;
+
+  if (preferCashReserve && cashReserve > 0.01) {
+    const fromReserve = Math.min(cashReserve, startingAmount);
+    const reserveDebit = generateCashReserveDebitCommand(fromReserve, 'expense_withdrawal');
+    if (reserveDebit) cashReserve = applyCashReserveDebitCommand(cashReserve, reserveDebit);
+    if (fromReserve > 0.01) {
+      withdrawalBreakdown.push({
+        account: 'cash_reserve',
+        grossNominal: fromReserve,
+        grossReal: fromReserve / cpiFactor,
+        netNominal: fromReserve,
+        netReal: fromReserve / cpiFactor,
+      });
+    }
+    const fromAccounts = startingAmount - fromReserve > 0.01
+      ? drawFromInvestable(startingAmount - fromReserve)
+      : 0;
+    fundedNominal = fromReserve + fromAccounts;
+  } else {
+    const fromAccounts = drawFromInvestable(startingAmount);
+    const remainder = startingAmount - fromAccounts;
+    fundedNominal = fromAccounts;
+    if (remainder > 0.01 && cashReserve > 0.01) {
+      const fromReserve = Math.min(cashReserve, remainder);
+      const reserveDebit = generateCashReserveDebitCommand(fromReserve, 'expense_withdrawal');
+      if (reserveDebit) cashReserve = applyCashReserveDebitCommand(cashReserve, reserveDebit);
+      if (fromReserve > 0.01) {
+        withdrawalBreakdown.push({
+          account: 'cash_reserve',
+          grossNominal: fromReserve,
+          grossReal: fromReserve / cpiFactor,
+          netNominal: fromReserve,
+          netReal: fromReserve / cpiFactor,
+        });
+      }
+      fundedNominal += fromReserve;
+    }
+  }
+
+  const rawUnfundedNominal = Math.max(0, startingAmount - fundedNominal);
+  const unfundedNominal = rawUnfundedNominal > 1 ? rawUnfundedNominal : 0;
+  const fundingSource: FundingSource = unfundedNominal > 1
+    ? 'depleted'
+    : withdrawalBreakdown.some((item) => item.account === 'cash_reserve')
+      ? withdrawalBreakdown.some((item) => item.account !== 'cash_reserve') ? 'mixed' : 'cash_reserve'
+      : 'portfolio';
+  const grossWithdrawnNominal = withdrawalBreakdown.reduce((sum, item) => sum + item.grossNominal, 0);
+  const resultingState: ExpenseLedgerState = {
+    equities,
+    undeployedCash,
+    cashReserve,
+    accountBalances,
+    nonRegAcb,
+    ytdTaxableIncomeReal,
+  };
+
+  if (command.source === 'scheduled' || grossWithdrawnNominal > 0.01) {
+    const detail = command.source === 'scheduled'
+      ? `Requested $${startingAmount.toFixed(2)}; funded $${fundedNominal.toFixed(2)}${unfundedNominal > 0.01 ? `; $${unfundedNominal.toFixed(2)} unfunded` : ''}`
+      : undefined;
+    onTrade?.(
+      'withdrawal',
+      grossWithdrawnNominal,
+      command.description,
+      detail,
+      equities,
+      undeployedCash,
+      {
+        withdrawalBreakdown,
+        remainingAccounts: remainingBalances(accountBalances, cashReserve, cpiFactor),
+        commandId: command.id,
+        commandSource: command.source,
+        requestedNominal: startingAmount,
+        unfundedNominal,
+        ...(command.date ? { date: command.date } : {}),
+        ...(command.appliedDate ? { appliedDate: command.appliedDate } : {}),
+      },
+    );
+  }
+
+  return {
+    state: resultingState,
+    fundedNominal,
+    unfundedNominal,
+    grossWithdrawnNominal,
+    fundingSource,
+    depleted: unfundedNominal > 1,
+    withdrawalBreakdown,
+  };
 }

@@ -82,6 +82,15 @@ export interface NasdaqLookup {
 
 export type AccountType = 'non_reg' | 'tfsa' | 'rrsp';
 
+export interface ScheduledExpenseCommand {
+  id: string;
+  date: string;
+  /** Populated by the step scheduler with the day/month step that applies it. */
+  appliedDate?: string;
+  description: string;
+  amountNominal: number;
+}
+
 export type ProvinceCode =
   | 'ON'
   | 'BC'
@@ -225,6 +234,7 @@ export interface AnnualTaxBreakdown {
 export interface TradeTransaction {
   type: 'buy' | 'sell' | 'expense_sell' | 'tax' | 'wait' | 'withdrawal' | 'dividend' | 'interest';
   date: string;
+  appliedDate?: string;
   ym: string;
   amountNominal: number;
   amountReal: number;
@@ -235,6 +245,10 @@ export interface TradeTransaction {
   sp500Close: number;
   reason: string;
   detail?: string;
+  commandId?: string;
+  commandSource?: 'strategy' | 'scheduled';
+  requestedNominal?: number;
+  unfundedNominal?: number;
   withdrawalBreakdown?: WithdrawalAccountItem[];
   remainingAccounts?: RemainingAccountBalances;
   taxBreakdown?: AnnualTaxBreakdown;

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
   Area,
   CartesianGrid,
@@ -36,10 +37,12 @@ import type {
   DailyPoint,
   MonthlyPoint,
   NasdaqLookup,
+  ScheduledExpenseCommand,
   SimulationParams,
   TradeTransaction,
 } from '../engine/types';
 import { formatCad, formatPct } from '../utils/format';
+import { loadScheduledExpenses, saveScheduledExpenses } from '../utils/storage';
 
 interface ReplayViewProps {
   series: MonthlyPoint[];
@@ -84,6 +87,27 @@ export function ReplayView({
     x: number;
     y: number;
   } | null>(null);
+  const [scheduledExpenses, setScheduledExpenses] = useState<ScheduledExpenseCommand[]>(loadScheduledExpenses);
+  const [expenseDate, setExpenseDate] = useState(() => {
+    const [year, month] = selectedStartYm.split('-').map(Number);
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    return `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+  });
+  const [startYear, startMonth] = selectedStartYm.split('-').map(Number);
+  const minExpenseYear = startMonth === 12 ? startYear + 1 : startYear;
+  const minExpenseMonth = startMonth === 12 ? 1 : startMonth + 1;
+  const minExpenseDate = `${minExpenseYear}-${String(minExpenseMonth).padStart(2, '0')}-01`;
+  const [expenseDescription, setExpenseDescription] = useState('');
+  const [expenseAmount, setExpenseAmount] = useState('');
+
+  useEffect(() => {
+    saveScheduledExpenses(scheduledExpenses);
+  }, [scheduledExpenses]);
+
+  useEffect(() => {
+    setExpenseDate((current) => (current < minExpenseDate ? minExpenseDate : current));
+  }, [minExpenseDate]);
 
   const [visibleTxTypes, setVisibleTxTypes] = useState<
     Record<TradeTransaction['type'], boolean>
@@ -112,9 +136,26 @@ export function ReplayView({
       simulateCohort(series, startIdx, params, dailySeries, {
         recordTransactions: true,
         nasdaqLookup,
+        scheduledExpenses,
       }),
-    [series, startIdx, params, dailySeries, nasdaqLookup],
+    [series, startIdx, params, dailySeries, nasdaqLookup, scheduledExpenses],
   );
+
+  const addScheduledExpense = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const amountNominal = Number(expenseAmount);
+    const description = expenseDescription.trim();
+    if (!expenseDate || !description || !Number.isFinite(amountNominal) || amountNominal <= 0) {
+      return;
+    }
+    const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+    setScheduledExpenses((current) => [
+      ...current,
+      { id, date: expenseDate, description, amountNominal },
+    ]);
+    setExpenseDescription('');
+    setExpenseAmount('');
+  };
 
   const nasdaqByYm = useMemo(() => {
     const map = new Map<string, MonthlyPoint>();
@@ -545,6 +586,78 @@ export function ReplayView({
           </ResponsiveContainer>
         </div>
 
+        <section className="pt-3 border-t border-slate-800/80 space-y-2.5">
+          <div>
+            <h5 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Scheduled One-Off Expenses
+            </h5>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Expenses use the configured withdrawal order and tax-aware funding. Daily runs apply on the selected date; monthly runs apply in that month&apos;s step.
+            </p>
+          </div>
+          <form onSubmit={addScheduledExpense} className="grid grid-cols-1 sm:grid-cols-[150px_minmax(160px,1fr)_150px_auto] gap-2">
+            <label className="text-[11px] text-slate-400 space-y-1">
+              <span>Date</span>
+              <input
+                type="date"
+                required
+                min={minExpenseDate}
+                value={expenseDate}
+                onChange={(event) => setExpenseDate(event.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200"
+              />
+            </label>
+            <label className="text-[11px] text-slate-400 space-y-1">
+              <span>Description</span>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={expenseDescription}
+                onChange={(event) => setExpenseDescription(event.target.value)}
+                placeholder="Gift, renovation, other expense"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600"
+              />
+            </label>
+            <label className="text-[11px] text-slate-400 space-y-1">
+              <span>Amount at event date (CAD)</span>
+              <input
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                value={expenseAmount}
+                onChange={(event) => setExpenseAmount(event.target.value)}
+                placeholder="0.00"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600"
+              />
+            </label>
+            <button
+              type="submit"
+              className="self-end rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+            >
+              Add Expense
+            </button>
+          </form>
+          {scheduledExpenses.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5">
+              {scheduledExpenses.map((command) => (
+                <li key={command.id} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5 text-[11px] text-slate-300">
+                  <span>{command.date} · {command.description} · {formatCad(command.amountNominal)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${command.description}`}
+                    onClick={() => setScheduledExpenses((current) => current.filter((item) => item.id !== command.id))}
+                    className="text-slate-500 hover:text-rose-300"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
         {/* Buy & Sell Transactions */}
         <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -796,10 +909,22 @@ export function ReplayView({
                           </div>
                         </td>
                         <td className="py-2 px-3 align-top text-slate-200">
-                          <div className="font-medium">{tx.reason}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                            <span>{tx.reason}</span>
+                            {tx.commandSource === 'scheduled' && (
+                              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-300">
+                                Scheduled
+                              </span>
+                            )}
+                          </div>
                           {tx.detail && (
                             <div className="text-[11px] text-slate-400">
                               {tx.detail}
+                            </div>
+                          )}
+                          {tx.commandSource === 'scheduled' && tx.appliedDate && (
+                            <div className="text-[10px] text-amber-300/80">
+                              Applied in {params.simulationGranularity === 'daily' ? 'daily step' : 'monthly step'} {tx.appliedDate}
                             </div>
                           )}
                           {isWithdrawal && tx.withdrawalBreakdown && (

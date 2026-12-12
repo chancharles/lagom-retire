@@ -918,6 +918,88 @@ describe('S&P 500 Simulation Engine', () => {
     expect(dipTxs.every((tx) => tx.remainingAccounts !== undefined)).toBe(true);
   });
 
+  it('applies dated one-off expenses in monthly and daily steps through the withdrawal order', () => {
+    const idx2000 = findIndexByYm(series, '2000-03');
+    const dailySeries = buildDailySeries(raw);
+    const event = {
+      id: 'reno-2000-04',
+      date: '2000-04-15',
+      description: 'House renovation',
+      amountNominal: 125_000,
+    };
+    const params = {
+      ...TEST_PARAMS,
+      horizonYears: 1,
+      annualSpendingCad: 0,
+      cashReserveCad: 0,
+      withdrawalStrategy: 'fixed' as const,
+      withdrawalOrder: ['rrsp', 'tfsa', 'non_reg'] as SimulationParams['withdrawalOrder'],
+    };
+
+    const monthly = simulateCohort(series, idx2000, params, undefined, {
+      recordTransactions: true,
+      scheduledExpenses: [event],
+    });
+    const monthlyTx = monthly.transactions?.find((tx) => tx.commandId === event.id);
+    expect(monthlyTx?.date).toBe(event.date);
+    expect(monthlyTx?.appliedDate).toBe('2000-04');
+    expect(monthlyTx?.commandSource).toBe('scheduled');
+    expect(monthlyTx?.requestedNominal).toBe(event.amountNominal);
+    expect(monthlyTx?.unfundedNominal).toBe(0);
+    expect(monthlyTx?.withdrawalBreakdown?.[0].account).toBe('rrsp');
+    expect(monthlyTx?.withdrawalBreakdown?.[0].grossNominal).toBeGreaterThan(
+      monthlyTx?.withdrawalBreakdown?.[0].netNominal ?? 0,
+    );
+    expect(monthlyTx?.remainingAccounts?.rrspNominal).toBeLessThan(TEST_PARAMS.rrspCad);
+
+    const daily = simulateCohort(series, idx2000, {
+      ...params,
+      simulationGranularity: 'daily',
+    }, dailySeries, {
+      recordTransactions: true,
+      scheduledExpenses: [event],
+    });
+    const dailyTx = daily.transactions?.find((tx) => tx.commandId === event.id);
+    expect(dailyTx?.date).toBe(event.date);
+    expect(Boolean(dailyTx?.appliedDate && dailyTx.appliedDate >= event.date)).toBe(true);
+    expect(dailyTx?.withdrawalBreakdown?.[0].account).toBe('rrsp');
+    expect(dailyTx?.remainingAccounts?.rrspNominal).toBeLessThan(TEST_PARAMS.rrspCad);
+  });
+
+  it('records the unfunded portion when a dated expense exceeds all available funds', () => {
+    const idx2000 = findIndexByYm(series, '2000-03');
+    const event = {
+      id: 'gift-2000-04',
+      date: '2000-04-15',
+      description: 'Large family gift',
+      amountNominal: 100_000,
+    };
+    const result = simulateCohort(series, idx2000, {
+      ...TEST_PARAMS,
+      horizonYears: 1,
+      nonRegCad: 1_000,
+      nonRegUsd: 0,
+      tfsaCad: 1_000,
+      rrspCad: 1_000,
+      cashReserveCad: 0,
+      annualSpendingCad: 0,
+      currentEquityPct: 0,
+      deploymentStrategy: 'all_cash',
+      withdrawalStrategy: 'fixed',
+      withdrawalOrder: ['tfsa', 'rrsp', 'non_reg'],
+    }, undefined, {
+      recordTransactions: true,
+      scheduledExpenses: [event],
+    });
+
+    const tx = result.transactions?.find((item) => item.commandId === event.id);
+    expect(tx).toBeDefined();
+    expect(tx?.commandSource).toBe('scheduled');
+    expect(tx?.requestedNominal).toBe(event.amountNominal);
+    expect(tx?.unfundedNominal).toBeGreaterThan(0);
+    expect(result.survived).toBe(false);
+  });
+
   it('supports blending S&P 500 with NASDAQ, nasdaqDividendYield, and athTriggerIndex', () => {
     const ndxMonthly = buildMonthlySeries(nasdaqRaw as RawSp500File);
     const ndxDaily = buildDailySeries(nasdaqRaw as RawSp500File);
