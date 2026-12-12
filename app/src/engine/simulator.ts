@@ -2804,6 +2804,7 @@ export function runHistoricalGauntlet(
   params: SimulationParams,
   dailySeries?: DailyPoint[],
   nasdaqLookup?: NasdaqLookup,
+  scheduledExpenses?: ScheduledExpenseCommand[],
 ): GauntletSummary {
   const completeCohorts: CohortResult[] = [];
   const partialCohorts: CohortResult[] = [];
@@ -2816,7 +2817,10 @@ export function runHistoricalGauntlet(
     if (seenYears.has(pt.year)) continue;
     seenYears.add(pt.year);
 
-    const result = simulateCohort(series, i, params, dailySeries, { nasdaqLookup });
+    const result = simulateCohort(series, i, params, dailySeries, {
+      nasdaqLookup,
+      scheduledExpenses,
+    });
     if (result.isPartial && !params.includePartialHorizon) {
       partialCohorts.push(result);
     } else {

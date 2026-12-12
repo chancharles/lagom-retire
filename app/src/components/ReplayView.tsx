@@ -100,6 +100,7 @@ export function ReplayView({
     dividend: true,
     interest: true,
   });
+  const [showScheduledTransactions, setShowScheduledTransactions] = useState(true);
 
   const toggleTxType = (type: TradeTransaction['type']) => {
     setVisibleTxTypes((prev) => ({ ...prev, [type]: !prev[type] }));
@@ -147,7 +148,10 @@ export function ReplayView({
   const withdrawalCount = transactions.filter((t) => t.type === 'withdrawal').length;
   const dividendCount = transactions.filter((t) => t.type === 'dividend').length;
   const interestCount = transactions.filter((t) => t.type === 'interest').length;
-  const filteredTransactions = transactions.filter((t) => visibleTxTypes[t.type]);
+  const scheduledTransactionCount = transactions.filter((t) => t.commandSource === 'scheduled').length;
+  const filteredTransactions = transactions.filter(
+    (t) => visibleTxTypes[t.type] && (showScheduledTransactions || t.commandSource !== 'scheduled'),
+  );
 
   // Sample quarterly or every 3 months for crisp chart rendering (keep month 0 & final month)
   const chartData = useMemo(() => {
@@ -553,7 +557,7 @@ export function ReplayView({
         <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h5 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Buy &amp; Sell Transactions ({filteredTransactions.length}
+              Buy, Sell &amp; Ad-Hoc Expense Transactions ({filteredTransactions.length}
               {filteredTransactions.length !== transactions.length
                 ? ` / ${transactions.length}`
                 : ''}
@@ -625,6 +629,20 @@ export function ReplayView({
                 >
                   <Wallet className="w-3 h-3" />
                   {withdrawalCount} {withdrawalCount === 1 ? 'Withdrawal' : 'Withdrawals'}
+                </button>
+              )}
+              {scheduledTransactionCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowScheduledTransactions((visible) => !visible)}
+                  aria-pressed={showScheduledTransactions}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium transition cursor-pointer ${
+                    showScheduledTransactions
+                      ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                      : 'bg-slate-900/50 border-slate-800 text-slate-500 opacity-50 line-through'
+                  }`}
+                >
+                  {scheduledTransactionCount} Ad-hoc {scheduledTransactionCount === 1 ? 'Expense' : 'Expenses'}
                 </button>
               )}
               {dividendCount > 0 && (
@@ -804,7 +822,7 @@ export function ReplayView({
                             <span>{tx.reason}</span>
                             {tx.commandSource === 'scheduled' && (
                               <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-300">
-                                Scheduled
+                                Ad-hoc Expense
                               </span>
                             )}
                           </div>

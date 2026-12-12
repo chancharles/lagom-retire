@@ -966,6 +966,29 @@ describe('S&P 500 Simulation Engine', () => {
     expect(dailyTx?.remainingAccounts?.rrspNominal).toBeLessThan(TEST_PARAMS.rrspCad);
   });
 
+  it('includes relative scheduled expenses in historical Gauntlet cohort outcomes', () => {
+    const startIdx = findIndexByYm(series, '2000-01');
+    const params = {
+      ...TEST_PARAMS,
+      horizonYears: 1,
+      annualSpendingCad: 0,
+      cashReserveCad: 0,
+      withdrawalStrategy: 'fixed' as const,
+    };
+    const scheduledExpenses = [{
+      id: 'gauntlet-gift',
+      yearsAfterStart: 0.25,
+      description: 'Ad-hoc family gift',
+      amountNominal: 25_000,
+    }];
+    const summary = runHistoricalGauntlet(series, params, undefined, undefined, scheduledExpenses);
+    const affectedCohort = summary.completeCohorts.find((cohort) => cohort.startYm === '2000-01');
+    const baseline = simulateCohort(series, startIdx, params);
+
+    expect(affectedCohort).toBeDefined();
+    expect(affectedCohort!.endingTotalNominal).toBeLessThan(baseline.endingTotalNominal);
+  });
+
   it('records the unfunded portion when a dated expense exceeds all available funds', () => {
     const idx2000 = findIndexByYm(series, '2000-03');
     const event = {

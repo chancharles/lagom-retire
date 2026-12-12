@@ -123,8 +123,9 @@ export function App() {
       debouncedParams,
       dailySeries ?? undefined,
       nasdaqLookup,
+      scheduledExpenses,
     );
-  }, [series, activeTab, debouncedParams, dailySeries, nasdaqLookup]);
+  }, [series, activeTab, debouncedParams, dailySeries, nasdaqLookup, scheduledExpenses]);
 
   if (error) {
     return (
