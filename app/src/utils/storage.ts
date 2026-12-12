@@ -10,46 +10,25 @@ import type {
 
 export const PARAMS_STORAGE_KEY = 'lagom-retire.simulationParams.v1';
 export const GRID_SEARCH_STORAGE_KEY = 'lagom-retire.gridSearchResult.v1';
-export const SCHEDULED_EXPENSES_STORAGE_KEY = 'lagom-retire.scheduledExpenses.v1';
+const LEGACY_SCHEDULED_EXPENSES_STORAGE_KEY = 'lagom-retire.scheduledExpenses.v1';
 
-export function loadScheduledExpenses(): ScheduledExpenseCommand[] {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(SCHEDULED_EXPENSES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is ScheduledExpenseCommand => {
-      if (typeof item !== 'object' || item === null) return false;
-      const command = item as Record<string, unknown>;
-      return (
-        typeof command.id === 'string' &&
-        typeof command.date === 'string' &&
-        /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
-        !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`)) &&
-        typeof command.description === 'string' &&
-        command.description.trim().length > 0 &&
-        typeof command.amountNominal === 'number' &&
-        Number.isFinite(command.amountNominal) &&
-        command.amountNominal > 0
-      );
-    });
-  } catch {
-    return [];
-  }
-}
-
-export function saveScheduledExpenses(commands: ScheduledExpenseCommand[]): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    if (commands.length === 0) {
-      window.localStorage.removeItem(SCHEDULED_EXPENSES_STORAGE_KEY);
-      return;
-    }
-    window.localStorage.setItem(SCHEDULED_EXPENSES_STORAGE_KEY, JSON.stringify(commands));
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
+function validateScheduledExpenses(value: unknown): ScheduledExpenseCommand[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is ScheduledExpenseCommand => {
+    if (typeof item !== 'object' || item === null) return false;
+    const command = item as Record<string, unknown>;
+    return (
+      typeof command.id === 'string' &&
+      typeof command.date === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
+      !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`)) &&
+      typeof command.description === 'string' &&
+      command.description.trim().length > 0 &&
+      typeof command.amountNominal === 'number' &&
+      Number.isFinite(command.amountNominal) &&
+      command.amountNominal > 0
+    );
+  });
 }
 
 export interface SavedGridSearch {
@@ -68,36 +47,67 @@ export interface SavedGridSearch {
   savedAt: string;
 }
 
-export function loadSavedParams(defaults: SimulationParams): SimulationParams {
+export interface SavedConfiguration {
+  params: SimulationParams;
+  scheduledExpenses: ScheduledExpenseCommand[];
+}
+
+export function loadSavedConfiguration(defaults: SimulationParams): SavedConfiguration {
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return defaults;
+      return { params: defaults, scheduledExpenses: [] };
     }
     const raw = window.localStorage.getItem(PARAMS_STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return defaults;
+    const parsed = raw ? JSON.parse(raw) as unknown : null;
+    const saved = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+    let scheduledExpenses = validateScheduledExpenses(saved.scheduledExpenses);
+    // Migrate schedules written by earlier versions into the main configuration record.
+    if (scheduledExpenses.length === 0) {
+      try {
+        const legacy = window.localStorage.getItem(LEGACY_SCHEDULED_EXPENSES_STORAGE_KEY);
+        if (legacy) scheduledExpenses = validateScheduledExpenses(JSON.parse(legacy));
+      } catch {
+        // Ignore malformed schedules saved by an earlier version.
+      }
     }
-    return parseSimulationParams({ ...defaults, ...(parsed as Record<string, unknown>) });
+    return {
+      params: parseSimulationParams({ ...defaults, ...saved }),
+      scheduledExpenses,
+    };
   } catch {
-    return defaults;
+    return { params: defaults, scheduledExpenses: [] };
+  }
+}
+
+export function loadSavedParams(defaults: SimulationParams): SimulationParams {
+  return loadSavedConfiguration(defaults).params;
+}
+
+export function saveConfiguration(
+  params: SimulationParams,
+  scheduledExpenses: ScheduledExpenseCommand[],
+  defaults: SimulationParams,
+): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return;
+    }
+    if (JSON.stringify(params) === JSON.stringify(defaults) && scheduledExpenses.length === 0) {
+      window.localStorage.removeItem(PARAMS_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_SCHEDULED_EXPENSES_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(PARAMS_STORAGE_KEY, JSON.stringify({ ...params, scheduledExpenses }));
+    window.localStorage.removeItem(LEGACY_SCHEDULED_EXPENSES_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota or private-mode errors
   }
 }
 
 export function saveParams(params: SimulationParams, defaults: SimulationParams): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return;
-    }
-    if (JSON.stringify(params) === JSON.stringify(defaults)) {
-      window.localStorage.removeItem(PARAMS_STORAGE_KEY);
-      return;
-    }
-    window.localStorage.setItem(PARAMS_STORAGE_KEY, JSON.stringify(params));
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
+  saveConfiguration(params, [], defaults);
 }
 
 export function clearSavedParams(): void {

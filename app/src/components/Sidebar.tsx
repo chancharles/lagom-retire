@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -44,6 +44,7 @@ import type {
   RebalanceMode,
   SimulationGranularity,
   SimulationParams,
+  ScheduledExpenseCommand,
   WithdrawalStrategy,
 } from '../engine/types';
 import { formatCad, formatPct } from '../utils/format';
@@ -51,6 +52,8 @@ import { RangeSlider } from './RangeSlider';
 
 interface SidebarProps {
   params: SimulationParams;
+  scheduledExpenses: ScheduledExpenseCommand[];
+  onChangeScheduledExpenses: (commands: ScheduledExpenseCommand[]) => void;
   selectedStartYm?: string;
   onSelectStartYm?: (ym: string) => void;
   onChange: (next: SimulationParams) => void;
@@ -88,6 +91,8 @@ function formatStepFrequency(months: number): string {
 
 export function Sidebar({
   params,
+  scheduledExpenses,
+  onChangeScheduledExpenses,
   selectedStartYm,
   onSelectStartYm,
   onChange,
@@ -118,6 +123,33 @@ export function Sidebar({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [expenseDate, setExpenseDate] = useState(() => {
+    const [year, month] = (selectedStartYm ?? '1966-01').split('-').map(Number);
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    return `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+  });
+  const [expenseDescription, setExpenseDescription] = useState('');
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [startYear, startMonth] = (selectedStartYm ?? '1966-01').split('-').map(Number);
+  const minExpenseYear = startMonth === 12 ? startYear + 1 : startYear;
+  const minExpenseMonth = startMonth === 12 ? 1 : startMonth + 1;
+  const minExpenseDate = `${minExpenseYear}-${String(minExpenseMonth).padStart(2, '0')}-01`;
+
+  useEffect(() => {
+    setExpenseDate((current) => current < minExpenseDate ? minExpenseDate : current);
+  }, [minExpenseDate]);
+
+  const addScheduledExpense = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const amountNominal = Number(expenseAmount);
+    const description = expenseDescription.trim();
+    if (!expenseDate || !description || !Number.isFinite(amountNominal) || amountNominal <= 0) return;
+    const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+    onChangeScheduledExpenses([...scheduledExpenses, { id, date: expenseDate, description, amountNominal }]);
+    setExpenseDescription('');
+    setExpenseAmount('');
+  };
 
   const handleExportJson = async () => {
     const json = serializeModelJson(params, selectedStartYm);
@@ -1271,6 +1303,19 @@ export function Sidebar({
           </div>
         </div>
       </CollapsibleSection>
+      <section className="pt-3 border-t border-slate-800/80 space-y-3">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">Scheduled One-Off Expenses</h3>
+          <p className="mt-1 text-[11px] text-slate-500">Apply dated expenses across simulator views. Expenses use the configured withdrawal order and tax-aware funding.</p>
+        </div>
+        <form onSubmit={addScheduledExpense} className="space-y-2">
+          <label className="block text-[11px] text-slate-400 space-y-1"><span>Date</span><input type="date" required min={minExpenseDate} value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200" /></label>
+          <label className="block text-[11px] text-slate-400 space-y-1"><span>Description</span><input type="text" required maxLength={80} value={expenseDescription} onChange={(event) => setExpenseDescription(event.target.value)} placeholder="Gift, renovation, other expense" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600" /></label>
+          <label className="block text-[11px] text-slate-400 space-y-1"><span>Amount at event date (CAD)</span><input type="number" required min="0.01" step="0.01" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} placeholder="0.00" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600" /></label>
+          <button type="submit" className="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25">Add Expense</button>
+        </form>
+        {scheduledExpenses.length > 0 && <ul className="space-y-1.5">{scheduledExpenses.map((command) => <li key={command.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5 text-[11px] text-slate-300"><span>{command.date} · {command.description} · {formatCad(command.amountNominal)}</span><button type="button" aria-label={`Remove ${command.description}`} onClick={() => onChangeScheduledExpenses(scheduledExpenses.filter((item) => item.id !== command.id))} className="shrink-0 text-slate-500 hover:text-rose-300">×</button></li>)}</ul>}
+      </section>
     </aside>
   );
 }

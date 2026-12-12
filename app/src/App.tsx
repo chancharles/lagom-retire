@@ -19,12 +19,13 @@ import type {
   MonthlyPoint,
   RawSp500File,
   SimulationParams,
+  ScheduledExpenseCommand,
 } from './engine/types';
 import {
   clearSavedGridSearch,
   clearSavedParams,
-  loadSavedParams,
-  saveParams,
+  loadSavedConfiguration,
+  saveConfiguration,
 } from './utils/storage';
 import { useDebouncedValue } from './utils/useDebouncedValue';
 
@@ -39,7 +40,9 @@ export function App() {
   const [nasdaqMeta, setNasdaqMeta] = useState<{ startDate: string; endDate: string; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [params, setParams] = useState<SimulationParams>(() => loadSavedParams(DEFAULT_PARAMS));
+  const [savedConfiguration] = useState(() => loadSavedConfiguration(DEFAULT_PARAMS));
+  const [params, setParams] = useState<SimulationParams>(savedConfiguration.params);
+  const [scheduledExpenses, setScheduledExpenses] = useState<ScheduledExpenseCommand[]>(savedConfiguration.scheduledExpenses);
   const debouncedParams = useDebouncedValue(params, 500);
   const isUpdating = debouncedParams !== params;
   const [realMode, setRealMode] = useState(true);
@@ -52,8 +55,8 @@ export function App() {
   const prevIncludePartialRef = useRef(params.includePartialHorizon);
 
   useEffect(() => {
-    saveParams(params, DEFAULT_PARAMS);
-  }, [params]);
+    saveConfiguration(params, scheduledExpenses, DEFAULT_PARAMS);
+  }, [params, scheduledExpenses]);
 
   useEffect(() => {
     if (params.tightThresholdPct !== prevTightThresholdRef.current) {
@@ -271,12 +274,15 @@ export function App() {
       <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
         <Sidebar
           params={params}
+          scheduledExpenses={scheduledExpenses}
+          onChangeScheduledExpenses={setScheduledExpenses}
           selectedStartYm={selectedStartYm}
           onSelectStartYm={setSelectedStartYm}
           onChange={setParams}
           onReset={() => {
             clearSavedParams();
             setParams(DEFAULT_PARAMS);
+            setScheduledExpenses([]);
           }}
         />
 
@@ -310,6 +316,7 @@ export function App() {
                 nasdaqDailySeries={nasdaqDailySeries ?? undefined}
                 nasdaqLookup={nasdaqLookup}
                 params={debouncedParams}
+                scheduledExpenses={scheduledExpenses}
                 realMode={realMode}
                 selectedStartYm={selectedStartYm}
                 onSelectStartYm={setSelectedStartYm}
