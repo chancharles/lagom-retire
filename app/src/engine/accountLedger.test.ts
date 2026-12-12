@@ -117,8 +117,26 @@ describe('account balance commands', () => {
     ];
 
     expect(generateScheduledCommandsForStep(commands, '2000-04-03', 'daily').map((x) => x.id)).toEqual(['earlier']);
-    expect(generateScheduledCommandsForStep(commands, '2000-04-17', 'daily', '2000-04-14').map((x) => x.id)).toEqual(['weekend']);
+    expect(generateScheduledCommandsForStep(commands, '2000-04-17', 'daily', undefined, '2000-04-14').map((x) => x.id)).toEqual(['weekend']);
     expect(generateScheduledCommandsForStep(commands, '2000-04', 'monthly').map((x) => x.id)).toEqual(['earlier', 'weekend', 'later']);
+  });
+
+  it('resolves fractional years from each cohort start before selecting a step', () => {
+    const command = {
+      id: 'event',
+      yearsAfterStart: 0.5,
+      description: 'Half-year event',
+      amountNominal: 100,
+    };
+    const selected = generateScheduledCommandsForStep(
+      [command], '2001-07', 'monthly', '2001-01-01',
+    );
+    expect(selected).toHaveLength(1);
+    expect(selected[0].date).toBe('2001-07-02');
+    expect(selected[0].appliedDate).toBe('2001-07');
+    expect(generateScheduledCommandsForStep(
+      [command], '2002-07', 'monthly', '2002-01-01',
+    )).toHaveLength(1);
   });
 
   it('applies generated commands only after generation and keeps their order', () => {

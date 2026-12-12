@@ -84,7 +84,10 @@ export type AccountType = 'non_reg' | 'tfsa' | 'rrsp';
 
 export interface ScheduledExpenseCommand {
   id: string;
-  date: string;
+  /** Elapsed years from the cohort's retirement start. */
+  yearsAfterStart?: number;
+  /** Legacy absolute date, retained for commands saved by older versions. */
+  date?: string;
   /** Populated by the step scheduler with the day/month step that applies it. */
   appliedDate?: string;
   description: string;

@@ -20,35 +20,44 @@ export function generateScheduledCommandsForStep(
   commands: readonly ScheduledExpenseCommand[],
   stepDate: string,
   granularity: SimulationGranularity,
+  simulationStartDate?: string,
   previousStepDate?: string,
 ): ScheduledExpenseCommand[] {
   const stepKey = granularity === 'daily' ? stepDate : stepDate.slice(0, 7);
-  return commands
-    .filter((command) => {
-      const dateParts = command.date.split('-').map(Number);
+  return commands.flatMap((command) => {
+      if (command.yearsAfterStart !== undefined &&
+        (!Number.isFinite(command.yearsAfterStart) || command.yearsAfterStart < 0)) return [];
+      const eventDate = typeof command.yearsAfterStart === 'number' && simulationStartDate
+        ? new Date(Date.parse(`${simulationStartDate}T00:00:00Z`) + command.yearsAfterStart * 365.2425 * 86_400_000)
+            .toISOString().slice(0, 10)
+        : command.date;
+      if (!eventDate) return [];
+      const dateParts = eventDate.split('-').map(Number);
       const isValidDate =
-        /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(eventDate) &&
         dateParts.length === 3 &&
         new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]))
           .toISOString()
-          .startsWith(command.date);
+          .startsWith(eventDate);
       if (
         !isValidDate ||
         !command.id ||
         !command.description.trim() ||
         !Number.isFinite(command.amountNominal) ||
-        command.amountNominal <= 0
-      ) return false;
+        command.amountNominal <= 0 ||
+        (typeof command.yearsAfterStart === 'number' && command.yearsAfterStart < 0)
+      ) return [];
       if (granularity === 'daily') {
-        return previousStepDate
-          ? command.date <= stepDate && command.date > previousStepDate
-          : command.date === stepDate;
+        const due = previousStepDate
+          ? eventDate <= stepDate && eventDate > previousStepDate
+          : eventDate === stepDate;
+        return due ? [{ ...command, date: eventDate, appliedDate: stepDate }] : [];
       }
-      return command.date.slice(0, 7) === stepKey;
+      return eventDate.slice(0, 7) === stepKey
+        ? [{ ...command, date: eventDate, appliedDate: stepDate }]
+        : [];
     })
-    .slice()
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((command) => ({ ...command, appliedDate: stepDate }));
+    .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 }
 
 export interface PortfolioBalances {

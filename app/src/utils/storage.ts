@@ -19,9 +19,8 @@ function validateScheduledExpenses(value: unknown): ScheduledExpenseCommand[] {
     const command = item as Record<string, unknown>;
     return (
       typeof command.id === 'string' &&
-      typeof command.date === 'string' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
-      !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`)) &&
+      ((typeof command.yearsAfterStart === 'number' && Number.isFinite(command.yearsAfterStart) && command.yearsAfterStart >= 0) ||
+        (typeof command.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(command.date) && !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`)))) &&
       typeof command.description === 'string' &&
       command.description.trim().length > 0 &&
       typeof command.amountNominal === 'number' &&

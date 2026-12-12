@@ -2250,6 +2250,7 @@ function simulateCohortDaily(
       options?.scheduledExpenses ?? [],
       day.date,
       'daily',
+      startDay.date,
       dailySeries[d - 1]?.date ?? startDay.date,
     );
     for (const command of day.isMonthEnd ? [] : scheduledCommandsForDay) {
@@ -2639,6 +2640,8 @@ export function simulateCohort(
       options?.scheduledExpenses ?? [],
       point.ym,
       'monthly',
+      dailySeries?.[findDailyMonthEndIndex(dailySeries, series[startIdx].ym)]?.date ??
+        `${series[startIdx].ym}-${String(new Date(Date.UTC(series[startIdx].year, series[startIdx].month, 0)).getUTCDate()).padStart(2, '0')}`,
     );
     const out = stepSingleMonth({
       monthOffset: m,
