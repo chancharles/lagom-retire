@@ -895,6 +895,10 @@ describe('S&P 500 Simulation Engine', () => {
       expect(tx.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(tx.amountNominal).toBeGreaterThan(0);
       expect(tx.sp500Close).toBeGreaterThan(0);
+      expect(tx.remainingAccounts).toBeDefined();
+      expect(tx.remainingAccounts?.nonRegNominal).toBeGreaterThanOrEqual(0);
+      expect(tx.remainingAccounts?.tfsaNominal).toBeGreaterThanOrEqual(0);
+      expect(tx.remainingAccounts?.rrspNominal).toBeGreaterThanOrEqual(0);
     }
 
     const dipBuyRes = simulateCohort(
@@ -911,6 +915,7 @@ describe('S&P 500 Simulation Engine', () => {
     );
     const dipTxs = dipBuyRes.transactions ?? [];
     expect(dipTxs.some((t) => t.type === 'buy' && t.reason.startsWith('Dip Buy'))).toBe(true);
+    expect(dipTxs.every((tx) => tx.remainingAccounts !== undefined)).toBe(true);
   });
 
   it('supports blending S&P 500 with NASDAQ, nasdaqDividendYield, and athTriggerIndex', () => {

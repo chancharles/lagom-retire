@@ -667,6 +667,9 @@ export function ReplayView({
               )}
             </div>
           </div>
+          <p className="text-[11px] text-slate-500">
+            Transactions are applied in simulation order. Each row shows the resulting equity, portfolio cash, and account balances.
+          </p>
 
           {filteredTransactions.length === 0 ? (
             <p className="text-xs text-slate-500 py-2">
@@ -689,7 +692,7 @@ export function ReplayView({
                       Amount ({realMode ? 'Real' : 'Nominal'})
                     </th>
                     <th className="py-2 px-3 text-right">
-                      Eq / Cash Split ({realMode ? 'Real' : 'Nominal'})
+                      Running Balance · Equity / Cash ({realMode ? 'Real' : 'Nominal'})
                     </th>
                   </tr>
                 </thead>
@@ -850,9 +853,9 @@ export function ReplayView({
                                 .join(' · ')}
                             </div>
                           )}
-                          {(isWithdrawal || isTax) && tx.remainingAccounts && (
+                          {tx.remainingAccounts && (
                             <div className="text-[11px] text-slate-400 mt-0.5">
-                              Remaining: Non-Reg{' '}
+                              Accounts after: Non-Reg{' '}
                               {formatCad(
                                 realMode
                                   ? tx.remainingAccounts.nonRegReal
