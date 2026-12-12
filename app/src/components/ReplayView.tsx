@@ -155,6 +155,20 @@ export function ReplayView({
 
   // Sample quarterly or every 3 months for crisp chart rendering (keep month 0 & final month)
   const chartData = useMemo(() => {
+    const scheduledExpensesByYear = new Map<number, { nominal: number; real: number }>();
+    const [cohortStartYear, cohortStartMonth] = selectedStartYm.split('-').map(Number);
+    for (const tx of transactions) {
+      if (tx.commandSource !== 'scheduled' || tx.requestedNominal === undefined) continue;
+      const appliedDate = tx.appliedDate ?? tx.date;
+      const [eventYear, eventMonth] = appliedDate.slice(0, 7).split('-').map(Number);
+      const monthOffset = Math.max(1, (eventYear - cohortStartYear) * 12 + eventMonth - cohortStartMonth);
+      const yearNumber = Math.ceil(monthOffset / 12);
+      const expenseTotal = scheduledExpensesByYear.get(yearNumber) ?? { nominal: 0, real: 0 };
+      expenseTotal.nominal += tx.requestedNominal;
+      expenseTotal.real += tx.requestedNominal / Math.pow(1 + params.inflationRate, monthOffset / 12);
+      scheduledExpensesByYear.set(yearNumber, expenseTotal);
+    }
+
     const out: Array<{
       ym: string;
       yearLabel: string;
@@ -205,7 +219,10 @@ export function ReplayView({
         tfsa: Math.round(realMode ? s.tfsaReal : s.tfsaNominal),
         rrsp: Math.round(realMode ? s.rrspReal : s.rrspNominal),
         annualExpense: Math.round(
-          realMode ? s.annualExpenseReal : s.annualExpenseNominal,
+          (realMode ? s.annualExpenseReal : s.annualExpenseNominal) +
+            (realMode
+              ? scheduledExpensesByYear.get(s.yearNumber)?.real ?? 0
+              : scheduledExpensesByYear.get(s.yearNumber)?.nominal ?? 0),
         ),
         sp500Close: s.sp500Close,
         sp500DrawdownPct: Number((s.sp500Drawdown * 100).toFixed(1)),
@@ -217,7 +234,7 @@ export function ReplayView({
       });
     }
     return out;
-  }, [cohort, nasdaqByYm, realMode]);
+  }, [cohort, nasdaqByYm, realMode, transactions, selectedStartYm, params.inflationRate]);
 
   const validStartYms = useMemo(
     () => series.filter((p) => p.year >= 1928 && p.month === 1).map((p) => p.ym),
@@ -392,7 +409,7 @@ export function ReplayView({
               { key: 'nonReg', label: 'Non-Reg Balance', color: '#f472b6' },
               { key: 'tfsa', label: 'TFSA Balance', color: '#2dd4bf' },
               { key: 'rrsp', label: 'RRSP Balance', color: '#fb923c' },
-              { key: 'annualExpense', label: 'Annual Expense', color: '#f8fafc', dashed: true },
+              { key: 'annualExpense', label: 'Annual Expense (incl. ad-hoc)', color: '#f8fafc', dashed: true },
             ] as { key: SeriesKey; label: string; color: string; dashed?: boolean }[]
           ).map(({ key, label, color, dashed }) => {
             const active = visibleSeries[key];
@@ -539,7 +556,7 @@ export function ReplayView({
                 yAxisId="right"
                 type="monotone"
                 dataKey="annualExpense"
-                name="Annual Expense"
+                name="Annual Expense (incl. ad-hoc)"
                 stroke="#f8fafc"
                 strokeOpacity={visibleSeries.annualExpense ? 1 : 0}
                 strokeDasharray="4 3"
