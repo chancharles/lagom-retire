@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -29,6 +30,7 @@ import {
   Receipt,
   TrendingDown,
   Wallet,
+  X,
 } from 'lucide-react';
 import { CRISIS_PRESETS, findIndexByYm } from '../engine/sp500';
 import { simulateCohort } from '../engine/simulator';
@@ -41,6 +43,7 @@ import type {
   TradeTransaction,
 } from '../engine/types';
 import { formatCad, formatPct } from '../utils/format';
+import { findClosestTransactionIndices } from '../utils/transactionJump';
 
 interface ReplayViewProps {
   series: MonthlyPoint[];
@@ -152,6 +155,56 @@ export function ReplayView({
   const filteredTransactions = transactions.filter(
     (t) => visibleTxTypes[t.type] && (showScheduledTransactions || t.commandSource !== 'scheduled'),
   );
+
+  const txSectionRef = useRef<HTMLDivElement | null>(null);
+  const txContainerRef = useRef<HTMLDivElement | null>(null);
+  const txRowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map());
+  const [highlightedTx, setHighlightedTx] = useState<{
+    clickedYm: string;
+    matchedYm: string;
+    indices: Set<number>;
+  } | null>(null);
+
+  useEffect(() => {
+    setHighlightedTx(null);
+  }, [selectedStartYm, cohort, visibleTxTypes, showScheduledTransactions]);
+
+  const handlePortfolioChartClick = (state: {
+    activeLabel?: string | number;
+    activePayload?: ReadonlyArray<{ payload?: { ym?: string } }>;
+  } | null | undefined) => {
+    const clickedYm =
+      typeof state?.activeLabel === 'string'
+        ? state.activeLabel
+        : state?.activePayload?.[0]?.payload?.ym;
+    if (!clickedYm) return;
+
+    const match = findClosestTransactionIndices(filteredTransactions, clickedYm);
+    if (!match) return;
+
+    setHighlightedTx({
+      clickedYm,
+      matchedYm: match.matchedYm,
+      indices: new Set(match.indices),
+    });
+
+    txSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const container = txContainerRef.current;
+    const row = txRowRefs.current.get(match.indices[0]);
+    if (container && row) {
+      const containerRect = container.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      const stickyHeaderHeight =
+        container.querySelector('thead')?.getBoundingClientRect().height ?? 32;
+      const targetScrollTop =
+        container.scrollTop + (rowRect.top - containerRect.top) - stickyHeaderHeight - 8;
+      container.scrollTo({
+        top: Math.max(0, targetScrollTop),
+        behavior: 'smooth',
+      });
+    }
+  };
 
   // Sample quarterly or every 3 months for crisp chart rendering (keep month 0 & final month)
   const chartData = useMemo(() => {
@@ -384,12 +437,12 @@ export function ReplayView({
 
       {/* Synchronized Portfolio Stacked Area Chart */}
       <section className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-semibold text-slate-100">
             Portfolio Balance by Sleeve ({realMode ? "Today's Dollars / Real" : 'Nominal CAD'})
           </h4>
           <span className="text-xs text-slate-400">
-            {cohort.startYm} → {cohort.endYm}
+            {cohort.startYm} → {cohort.endYm} · Click chart to jump to transactions
           </span>
         </div>
 
@@ -439,7 +492,12 @@ export function ReplayView({
 
         <div className="h-80 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData} syncId="replaySync">
+            <ComposedChart
+              data={chartData}
+              syncId="replaySync"
+              onClick={handlePortfolioChartClick}
+              style={{ cursor: 'pointer' }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
               <XAxis dataKey="ym" stroke="#94a3b8" fontSize={11} minTickGap={30} />
               <YAxis
@@ -566,12 +624,21 @@ export function ReplayView({
                 tooltipType={visibleSeries.annualExpense ? undefined : 'none'}
                 isAnimationActive={false}
               />
+              {highlightedTx && (
+                <ReferenceLine
+                  yAxisId="left"
+                  x={highlightedTx.clickedYm}
+                  stroke="#34d399"
+                  strokeDasharray="3 3"
+                  strokeOpacity={0.8}
+                />
+              )}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
 
         {/* Buy & Sell Transactions */}
-        <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+        <div ref={txSectionRef} className="pt-3 border-t border-slate-800/80 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h5 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
               Buy, Sell &amp; Ad-Hoc Expense Transactions ({filteredTransactions.length}
@@ -706,9 +773,28 @@ export function ReplayView({
               )}
             </div>
           </div>
-          <p className="text-[11px] text-slate-500">
-            Transactions are applied in simulation order. Each row shows the resulting equity, portfolio cash, and account balances.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500">
+              Transactions are applied in simulation order. Each row shows the resulting equity, portfolio cash, and account balances.
+            </p>
+            {highlightedTx && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                <span>
+                  {highlightedTx.clickedYm === highlightedTx.matchedYm
+                    ? `Showing ${highlightedTx.matchedYm}`
+                    : `Closest to ${highlightedTx.clickedYm}: ${highlightedTx.matchedYm}`}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear highlighted transactions"
+                  onClick={() => setHighlightedTx(null)}
+                  className="text-emerald-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+          </div>
 
           {filteredTransactions.length === 0 ? (
             <p className="text-xs text-slate-500 py-2">
@@ -718,6 +804,7 @@ export function ReplayView({
             </p>
           ) : (
             <div
+              ref={txContainerRef}
               className="max-h-72 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60"
               onScroll={() => hoveredTx && setHoveredTx(null)}
             >
@@ -763,10 +850,22 @@ export function ReplayView({
                       rrsp: 'RRSP',
                       cash_reserve: '5-Yr Reserve',
                     } as const;
+                    const isHighlighted = highlightedTx?.indices.has(idx) ?? false;
                     return (
                       <tr
                         key={`${tx.date}-${tx.type}-${idx}`}
-                        className="group/txrow hover:bg-slate-900/60"
+                        ref={(el) => {
+                          if (el) {
+                            txRowRefs.current.set(idx, el);
+                          } else {
+                            txRowRefs.current.delete(idx);
+                          }
+                        }}
+                        className={`group/txrow transition-colors ${
+                          isHighlighted
+                            ? 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/50 hover:bg-emerald-500/20'
+                            : 'hover:bg-slate-900/60'
+                        }`}
                       >
                         <td className="py-2 px-3 align-top">
                           <span
