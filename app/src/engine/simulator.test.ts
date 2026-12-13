@@ -1154,6 +1154,29 @@ describe('S&P 500 Simulation Engine', () => {
     expect(taxable.endingTotalNominal).toBeLessThan(nonTaxable.endingTotalNominal);
   });
 
+  it('records wealthAt5Yr and wealthAt10Yr matching snapshots at months 60 and 120 (or null when shorter)', () => {
+    const idx2000 = findIndexByYm(series, '2000-01');
+    const longCohort = simulateCohort(series, idx2000, {
+      ...TEST_PARAMS,
+      horizonYears: 12,
+    });
+    const snap60 = longCohort.snapshots.find((s) => s.monthIndex === 60)!;
+    const snap120 = longCohort.snapshots.find((s) => s.monthIndex === 120)!;
+    expect(longCohort.wealthAt5YrReal).toBeCloseTo(snap60.totalReal, 2);
+    expect(longCohort.wealthAt5YrNominal).toBeCloseTo(snap60.totalNominal, 2);
+    expect(longCohort.wealthAt10YrReal).toBeCloseTo(snap120.totalReal, 2);
+    expect(longCohort.wealthAt10YrNominal).toBeCloseTo(snap120.totalNominal, 2);
+
+    const shortCohort = simulateCohort(series, idx2000, {
+      ...TEST_PARAMS,
+      horizonYears: 3,
+    });
+    expect(shortCohort.wealthAt5YrReal).toBeNull();
+    expect(shortCohort.wealthAt5YrNominal).toBeNull();
+    expect(shortCohort.wealthAt10YrReal).toBeNull();
+    expect(shortCohort.wealthAt10YrNominal).toBeNull();
+  });
+
   it('supports blending S&P 500 with NASDAQ, nasdaqDividendYield, and athTriggerIndex', () => {
     const ndxMonthly = buildMonthlySeries(nasdaqRaw as RawSp500File);
     const ndxDaily = buildDailySeries(nasdaqRaw as RawSp500File);

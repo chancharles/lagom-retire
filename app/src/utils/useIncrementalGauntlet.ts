@@ -14,6 +14,7 @@ import type {
   ScheduledExpenseCommand,
   SimulationParams,
 } from '../engine/types';
+import { GauntletWorkerPool } from './gauntletWorkerPool';
 
 const CHUNK_BUDGET_MS = 12;
 
@@ -23,6 +24,8 @@ export interface UseIncrementalGauntletOptions {
   isDebouncing: boolean;
   enabled: boolean;
   dailySeries?: DailyPoint[];
+  nasdaqSeries?: MonthlyPoint[] | null;
+  nasdaqDailySeries?: DailyPoint[] | null;
   nasdaqLookup?: NasdaqLookup;
   scheduledExpenses?: ScheduledExpenseCommand[];
 }
@@ -42,6 +45,13 @@ interface CompletedInputs {
   scheduledExpenses?: ScheduledExpenseCommand[];
 }
 
+interface InitedDatasets {
+  series: MonthlyPoint[];
+  dailySeries?: DailyPoint[];
+  nasdaqSeries?: MonthlyPoint[] | null;
+  nasdaqDailySeries?: DailyPoint[] | null;
+}
+
 function inputsMatch(
   a: CompletedInputs | null,
   b: CompletedInputs,
@@ -56,9 +66,23 @@ function inputsMatch(
   );
 }
 
+function datasetsMatch(
+  a: InitedDatasets | null,
+  b: InitedDatasets,
+): boolean {
+  return (
+    a !== null &&
+    a.series === b.series &&
+    a.dailySeries === b.dailySeries &&
+    a.nasdaqSeries === b.nasdaqSeries &&
+    a.nasdaqDailySeries === b.nasdaqDailySeries
+  );
+}
+
 /**
- * Computes Historical Gauntlet cohorts in short time-sliced chunks so the UI
- * stays responsive and each year tile can show its own spinner while updating.
+ * Computes Historical Gauntlet cohorts in parallel via a Web Worker pool
+ * (falling back to short time-sliced chunks when Workers are unavailable)
+ * so the UI stays responsive and each year tile shows its own spinner.
  */
 export function useIncrementalGauntlet({
   series,
@@ -66,6 +90,8 @@ export function useIncrementalGauntlet({
   isDebouncing,
   enabled,
   dailySeries,
+  nasdaqSeries,
+  nasdaqDailySeries,
   nasdaqLookup,
   scheduledExpenses,
 }: UseIncrementalGauntletOptions): IncrementalGauntletState {
@@ -83,6 +109,16 @@ export function useIncrementalGauntlet({
   );
   const completedInputsRef = useRef<CompletedInputs | null>(null);
   const timerRef = useRef<number | null>(null);
+  const poolRef = useRef<GauntletWorkerPool | null>(null);
+  const initedDatasetsRef = useRef<InitedDatasets | null>(null);
+
+  useEffect(() => {
+    return () => {
+      poolRef.current?.dispose();
+      poolRef.current = null;
+      initedDatasetsRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const clearScheduledTimer = () => {
@@ -94,6 +130,7 @@ export function useIncrementalGauntlet({
 
     if (!series || !enabled || isDebouncing) {
       clearScheduledTimer();
+      poolRef.current?.cancel();
       return clearScheduledTimer;
     }
 
@@ -117,6 +154,55 @@ export function useIncrementalGauntlet({
     if (queue.length === 0) {
       completedInputsRef.current = currentInputs;
       return clearScheduledTimer;
+    }
+
+    if (typeof Worker !== 'undefined') {
+      if (!poolRef.current) {
+        poolRef.current = new GauntletWorkerPool();
+      }
+      const nextDatasets: InitedDatasets = {
+        series,
+        dailySeries,
+        nasdaqSeries,
+        nasdaqDailySeries,
+      };
+      if (!datasetsMatch(initedDatasetsRef.current, nextDatasets)) {
+        poolRef.current.initDatasets({
+          series,
+          dailySeries,
+          nasdaqSeries: nasdaqSeries ?? undefined,
+          nasdaqDailySeries: nasdaqDailySeries ?? undefined,
+        });
+        initedDatasetsRef.current = nextDatasets;
+      }
+
+      poolRef.current.run({
+        slots: queue,
+        params,
+        scheduledExpenses,
+        onBatch: (batch) => {
+          if (cancelled) return;
+          for (const item of batch) {
+            resultsMapRef.current.set(item.startYm, item.result);
+            pending.delete(item.startYm);
+          }
+          setResultsByYm(new Map(resultsMapRef.current));
+          setPendingStartYms(new Set(pending));
+        },
+        onComplete: () => {
+          if (cancelled) return;
+          completedInputsRef.current = currentInputs;
+        },
+        onError: () => {
+          if (cancelled) return;
+          setPendingStartYms(new Set());
+        },
+      });
+
+      return () => {
+        cancelled = true;
+        poolRef.current?.cancel();
+      };
     }
 
     let queueIdx = 0;
@@ -166,6 +252,8 @@ export function useIncrementalGauntlet({
     isDebouncing,
     enabled,
     dailySeries,
+    nasdaqSeries,
+    nasdaqDailySeries,
     nasdaqLookup,
     scheduledExpenses,
     cohortSlots,

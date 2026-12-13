@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CartesianGrid,
   ResponsiveContainer,
@@ -65,14 +65,32 @@ export function GauntletView({
   selectedStartYm,
   onSelectCohort,
 }: GauntletViewProps) {
+  const [heatmapMilestone, setHeatmapMilestone] = useState<'end' | '10y' | '5y'>('end');
   const endingValue = (c: CohortResult) =>
     realMode ? c.endingTotalReal : c.endingTotalNominal;
+  const milestone5Yr = (c: CohortResult) =>
+    realMode ? c.wealthAt5YrReal : c.wealthAt5YrNominal;
+  const milestone10Yr = (c: CohortResult) =>
+    realMode ? c.wealthAt10YrReal : c.wealthAt10YrNominal;
+  const formatMilestone = (val: number | null | undefined) =>
+    val === null || val === undefined ? '—' : formatCad(val, true);
+  const tileDisplayValue = (c: CohortResult) => {
+    if (heatmapMilestone === '10y') return formatMilestone(milestone10Yr(c));
+    if (heatmapMilestone === '5y') return formatMilestone(milestone5Yr(c));
+    return c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`;
+  };
   const minValue = (c: CohortResult) =>
     realMode ? c.minTotalReal : c.minTotalNominal;
 
   const medianEnding = realMode
     ? summary.medianEndingReal
     : summary.medianEndingNominal;
+  const median5Yr = realMode
+    ? summary.medianWealthAt5YrReal
+    : summary.medianWealthAt5YrNominal;
+  const median10Yr = realMode
+    ? summary.medianWealthAt10YrReal
+    : summary.medianWealthAt10YrNominal;
   const p10Ending = realMode
     ? summary.p10EndingReal
     : summary.p10EndingNominal;
@@ -232,7 +250,11 @@ export function GauntletView({
           icon={<Trophy className="w-5 h-5 text-sky-400" />}
           label={`Median Ending Wealth (${realMode ? 'Real' : 'Nominal'})`}
           value={hasCompleteCohorts ? formatCad(medianEnding, true) : '—'}
-          subtext={`After ${horizonYears} yrs of inflation-adjusted spending`}
+          subtext={
+            hasCompleteCohorts
+              ? `5y: ${formatMilestone(median5Yr)} · 10y: ${formatMilestone(median10Yr)} (${horizonYears}y horizon)`
+              : `After ${horizonYears} yrs of inflation-adjusted spending`
+          }
           accent="sky"
         />
         <KpiCard
@@ -294,6 +316,32 @@ export function GauntletView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <div
+                className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]"
+                role="group"
+                aria-label="Heatmap wealth milestone"
+              >
+                {(
+                  [
+                    { key: 'end', label: 'End' },
+                    { key: '10y', label: '10y' },
+                    { key: '5y', label: '5y' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setHeatmapMilestone(opt.key)}
+                    className={`px-2 py-0.5 rounded-md font-medium transition cursor-pointer ${
+                      heatmapMilestone === opt.key
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/15 border border-violet-400/60 px-2.5 py-0.5 text-violet-200">
                 <span className="w-2 h-2 rounded-full bg-violet-400" />
                 Market Crash Year
@@ -384,6 +432,8 @@ export function GauntletView({
             const tightLabel =
               c.tightMonths > 0 ? formatTightYears(c.tightMonths) : null;
             const tooltipTags = [
+              `5y: ${formatMilestone(milestone5Yr(c))}`,
+              `10y: ${formatMilestone(milestone10Yr(c))}`,
               c.survived ? `Min: ${formatCad(minValue(c), true)}` : null,
               tightLabel ? `Tight: ${tightLabel}` : null,
               isBest ? 'Highest Return' : null,
@@ -418,7 +468,7 @@ export function GauntletView({
                     ends {c.endYm.slice(0, 4)}
                   </div>
                   <div className="text-[10px] opacity-85 truncate">
-                    {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
+                    {tileDisplayValue(c)}
                   </div>
                   {isTight && tightLabel && (
                     <div className="text-[9px] font-medium text-amber-300 leading-tight truncate">
@@ -506,7 +556,7 @@ export function GauntletView({
                           ? 'ring-1 ring-violet-400/80'
                           : ''
                     }`}
-                    title={`${c.startYm} (${c.yearsSimulated} yrs elapsed): ${c.survived ? `Survived (${formatCad(endingValue(c), true)})` : `Depleted Yr ${c.depletionYear}`}${crash ? ` · ${crash.full}` : ''}${isPending ? ' · Updating…' : ''}`}
+                    title={`${c.startYm} (${c.yearsSimulated} yrs elapsed): ${c.survived ? `Survived (${formatCad(endingValue(c), true)})` : `Depleted Yr ${c.depletionYear}`} · 5y: ${formatMilestone(milestone5Yr(c))} · 10y: ${formatMilestone(milestone10Yr(c))}${crash ? ` · ${crash.full}` : ''}${isPending ? ' · Updating…' : ''}`}
                   >
                     {isPending && (
                       <span
@@ -520,7 +570,7 @@ export function GauntletView({
                       <div className="font-semibold">{c.startYear}</div>
                       <div className="text-[9px] opacity-60 leading-tight">ends {c.endYm.slice(0, 4)}</div>
                       <div className="text-[10px] opacity-85 truncate">
-                        {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
+                        {tileDisplayValue(c)}
                       </div>
                       {crash && (
                         <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate">

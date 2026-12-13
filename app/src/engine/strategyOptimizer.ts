@@ -326,6 +326,14 @@ function aggregateAllYearsCohorts(
 
   let sumEndingReal = 0;
   let sumEndingNominal = 0;
+  let sum5YrReal = 0;
+  let count5YrReal = 0;
+  let sum5YrNominal = 0;
+  let count5YrNominal = 0;
+  let sum10YrReal = 0;
+  let count10YrReal = 0;
+  let sum10YrNominal = 0;
+  let count10YrNominal = 0;
   let sumMinReal = 0;
   let sumTightMonths = 0;
   let sumMaxDd = 0;
@@ -335,6 +343,22 @@ function aggregateAllYearsCohorts(
   for (const c of cohorts) {
     sumEndingReal += c.endingTotalReal;
     sumEndingNominal += c.endingTotalNominal;
+    if (typeof c.wealthAt5YrReal === 'number') {
+      sum5YrReal += c.wealthAt5YrReal;
+      count5YrReal += 1;
+    }
+    if (typeof c.wealthAt5YrNominal === 'number') {
+      sum5YrNominal += c.wealthAt5YrNominal;
+      count5YrNominal += 1;
+    }
+    if (typeof c.wealthAt10YrReal === 'number') {
+      sum10YrReal += c.wealthAt10YrReal;
+      count10YrReal += 1;
+    }
+    if (typeof c.wealthAt10YrNominal === 'number') {
+      sum10YrNominal += c.wealthAt10YrNominal;
+      count10YrNominal += 1;
+    }
     sumMinReal += c.minTotalReal;
     sumTightMonths += c.tightMonths;
     sumMaxDd += c.maxRealPortfolioDrawdown;
@@ -362,6 +386,10 @@ function aggregateAllYearsCohorts(
     depletionYear: survived ? null : minDepletionYear,
     endingTotalReal: sumEndingReal / denom,
     endingTotalNominal: sumEndingNominal / denom,
+    wealthAt5YrReal: count5YrReal > 0 ? sum5YrReal / count5YrReal : null,
+    wealthAt5YrNominal: count5YrNominal > 0 ? sum5YrNominal / count5YrNominal : null,
+    wealthAt10YrReal: count10YrReal > 0 ? sum10YrReal / count10YrReal : null,
+    wealthAt10YrNominal: count10YrNominal > 0 ? sum10YrNominal / count10YrNominal : null,
     minTotalReal: sumMinReal / denom,
     tightMonths: sumTightMonths / denom,
     maxRealPortfolioDrawdown: sumMaxDd / denom,
@@ -475,6 +503,10 @@ export function evaluateStrategiesForYear(
       depletionYear: cohort.depletionYear,
       endingTotalReal: cohort.endingTotalReal,
       endingTotalNominal: cohort.endingTotalNominal,
+      wealthAt5YrReal: cohort.wealthAt5YrReal,
+      wealthAt5YrNominal: cohort.wealthAt5YrNominal,
+      wealthAt10YrReal: cohort.wealthAt10YrReal,
+      wealthAt10YrNominal: cohort.wealthAt10YrNominal,
       minTotalReal: cohort.minTotalReal,
       tightMonths: cohort.tightMonths,
       maxRealPortfolioDrawdown: cohort.maxRealPortfolioDrawdown,
@@ -1051,6 +1083,10 @@ export function evaluateGridEntry(
     depletionYear: cohort.depletionYear,
     endingTotalReal: cohort.endingTotalReal,
     endingTotalNominal: cohort.endingTotalNominal,
+    wealthAt5YrReal: cohort.wealthAt5YrReal,
+    wealthAt5YrNominal: cohort.wealthAt5YrNominal,
+    wealthAt10YrReal: cohort.wealthAt10YrReal,
+    wealthAt10YrNominal: cohort.wealthAt10YrNominal,
     minTotalReal: cohort.minTotalReal,
     tightMonths: cohort.tightMonths,
     maxRealPortfolioDrawdown: cohort.maxRealPortfolioDrawdown,

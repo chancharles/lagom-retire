@@ -287,6 +287,10 @@ export interface CohortResult {
   startingInvestableCad: number;
   endingTotalNominal: number;
   endingTotalReal: number;
+  wealthAt5YrReal?: number | null;
+  wealthAt5YrNominal?: number | null;
+  wealthAt10YrReal?: number | null;
+  wealthAt10YrNominal?: number | null;
   minTotalNominal: number;
   minTotalReal: number;
   tightMonths: number;
@@ -312,6 +316,10 @@ export interface GauntletSummary {
   medianEndingNominal: number;
   p10EndingNominal: number;
   worstEndingNominal: number;
+  medianWealthAt5YrReal?: number | null;
+  medianWealthAt5YrNominal?: number | null;
+  medianWealthAt10YrReal?: number | null;
+  medianWealthAt10YrNominal?: number | null;
   worstDepletionYear: number | null;
 }
 
@@ -350,6 +358,10 @@ export interface YearStrategyResult {
   depletionYear: number | null;
   endingTotalReal: number;
   endingTotalNominal: number;
+  wealthAt5YrReal?: number | null;
+  wealthAt5YrNominal?: number | null;
+  wealthAt10YrReal?: number | null;
+  wealthAt10YrNominal?: number | null;
   minTotalReal: number;
   tightMonths: number;
   maxRealPortfolioDrawdown: number;

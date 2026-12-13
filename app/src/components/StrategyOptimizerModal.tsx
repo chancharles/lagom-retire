@@ -49,12 +49,15 @@ import {
   loadSavedGridSearch,
   saveGridSearch,
 } from '../utils/storage';
+import { OptimizerWorkerPool } from '../utils/optimizerWorkerPool';
 
 interface StrategyOptimizerModalProps {
   open: boolean;
   onClose: () => void;
   series: MonthlyPoint[];
   dailySeries?: DailyPoint[];
+  nasdaqSeries?: MonthlyPoint[];
+  nasdaqDailySeries?: DailyPoint[];
   nasdaqLookup?: NasdaqLookup;
   params: SimulationParams;
   realMode: boolean;
@@ -95,6 +98,8 @@ export function StrategyOptimizerModal({
   onClose,
   series,
   dailySeries,
+  nasdaqSeries,
+  nasdaqDailySeries,
   nasdaqLookup,
   params,
   realMode,
@@ -102,6 +107,13 @@ export function StrategyOptimizerModal({
   onApplyStrategy,
   onApplyAndReplay,
 }: StrategyOptimizerModalProps) {
+  const optimizerPoolRef = useRef<OptimizerWorkerPool | null>(null);
+  const initedDatasetsRef = useRef<{
+    series: MonthlyPoint[];
+    dailySeries?: DailyPoint[];
+    nasdaqSeries?: MonthlyPoint[];
+    nasdaqDailySeries?: DailyPoint[];
+  } | null>(null);
   const availableYears = useMemo(() => getAvailableStartYears(series), [series]);
   const [initialSaved] = useState(() => loadSavedGridSearch());
   const [rankingPriority, setRankingPriority] = useState<OptimizerPriorityMetric[]>(
@@ -295,6 +307,7 @@ export function StrategyOptimizerModal({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    optimizerPoolRef.current?.cancel();
     setGridState((prev) => {
       if (prev.status !== 'running') return prev;
       const savedAt = new Date().toLocaleTimeString([], {
@@ -329,6 +342,7 @@ export function StrategyOptimizerModal({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    optimizerPoolRef.current?.cancel();
     clearSavedGridSearch();
     setGridState({
       status: 'idle',
@@ -418,6 +432,9 @@ export function StrategyOptimizerModal({
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
+      optimizerPoolRef.current?.dispose();
+      optimizerPoolRef.current = null;
+      initedDatasetsRef.current = null;
     };
   }, []);
 
@@ -465,6 +482,7 @@ export function StrategyOptimizerModal({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    optimizerPoolRef.current?.cancel();
 
     const total = entries.length;
     const startTime = performance.now();
@@ -491,35 +509,13 @@ export function StrategyOptimizerModal({
       savedAt: '',
     });
 
-    const stepChunk = () => {
-      if (abortRef.current) return;
-      const chunkStart = performance.now();
+    const recordResult = (res: YearStrategyResult): boolean => {
       let foundNewBest = false;
-
-      while (idx < total && performance.now() - chunkStart < 25) {
-        const res =
-          runEvalScope === 'all_years'
-            ? evaluateGridEntryAllYears(
-                series,
-                runParamsSnapshot,
-                entries[idx],
-                startIndicesForAll,
-                dailySeries,
-                nasdaqLookup,
-              )
-            : evaluateGridEntry(
-                series,
-                runYear,
-                runParamsSnapshot,
-                entries[idx],
-                dailySeries,
-                nasdaqLookup,
-              );
-        idx += 1;
-
-        if (res.survived) {
-          survivedCount += 1;
-          const prevBestId = survivingTop[0]?.id;
+      idx += 1;
+      if (res.survived) {
+        survivedCount += 1;
+        const prevBestId = survivingTop[0]?.id;
+        if (!survivingTop.some((item) => item.id === res.id)) {
           survivingTop.push(res);
           survivingTop.sort((a, b) => sortSurvivingResults(a, b, runPriority));
           if (survivingTop.length > 25) {
@@ -528,17 +524,19 @@ export function StrategyOptimizerModal({
           if (survivingTop[0]?.id !== prevBestId) {
             foundNewBest = true;
           }
-        } else {
-          depletedTop.push(res);
-          depletedTop.sort(sortDepletedResults);
-          if (depletedTop.length > 10) {
-            depletedTop.length = 10;
-          }
+        }
+      } else if (!depletedTop.some((item) => item.id === res.id)) {
+        depletedTop.push(res);
+        depletedTop.sort(sortDepletedResults);
+        if (depletedTop.length > 10) {
+          depletedTop.length = 10;
         }
       }
+      return foundNewBest;
+    };
 
+    const commitProgress = (finished: boolean, foundNewBest: boolean) => {
       const now = performance.now();
-      const finished = idx >= total;
       const shouldCheckpoint = !finished && now - lastSaveTime >= 2000;
       if (finished || foundNewBest || shouldCheckpoint || now - lastUiUpdate >= 100) {
         lastUiUpdate = now;
@@ -588,6 +586,93 @@ export function StrategyOptimizerModal({
           });
         }
       }
+    };
+
+    if (typeof Worker !== 'undefined') {
+      if (!optimizerPoolRef.current) {
+        optimizerPoolRef.current = new OptimizerWorkerPool();
+      }
+      const inited = initedDatasetsRef.current;
+      if (
+        !inited ||
+        inited.series !== series ||
+        inited.dailySeries !== dailySeries ||
+        inited.nasdaqSeries !== nasdaqSeries ||
+        inited.nasdaqDailySeries !== nasdaqDailySeries
+      ) {
+        optimizerPoolRef.current.initDatasets({
+          series,
+          dailySeries,
+          nasdaqSeries,
+          nasdaqDailySeries,
+        });
+        initedDatasetsRef.current = {
+          series,
+          dailySeries,
+          nasdaqSeries,
+          nasdaqDailySeries,
+        };
+      }
+
+      optimizerPoolRef.current.run({
+        entries: entries.slice(startIdx),
+        params: runParamsSnapshot,
+        evaluationScope: runEvalScope,
+        year: runYear,
+        startIndicesForAll,
+        onBatch: (batchResults) => {
+          if (abortRef.current) return;
+          let foundNewBest = false;
+          for (const res of batchResults) {
+            if (recordResult(res)) {
+              foundNewBest = true;
+            }
+          }
+          commitProgress(idx >= total, foundNewBest);
+        },
+        onComplete: () => {
+          if (abortRef.current) return;
+          commitProgress(true, false);
+        },
+        onError: () => {
+          if (abortRef.current) return;
+          stopGridSearch();
+        },
+      });
+      return;
+    }
+
+    const stepChunk = () => {
+      if (abortRef.current) return;
+      const chunkStart = performance.now();
+      let foundNewBest = false;
+
+      while (idx < total && performance.now() - chunkStart < 25) {
+        const res =
+          runEvalScope === 'all_years'
+            ? evaluateGridEntryAllYears(
+                series,
+                runParamsSnapshot,
+                entries[idx],
+                startIndicesForAll,
+                dailySeries,
+                nasdaqLookup,
+              )
+            : evaluateGridEntry(
+                series,
+                runYear,
+                runParamsSnapshot,
+                entries[idx],
+                dailySeries,
+                nasdaqLookup,
+              );
+        if (recordResult(res)) {
+          foundNewBest = true;
+        }
+      }
+
+      const finished = idx >= total;
+      commitProgress(finished, foundNewBest);
 
       if (!finished && !abortRef.current) {
         timerRef.current = window.setTimeout(stepChunk, 0);
@@ -682,6 +767,14 @@ export function StrategyOptimizerModal({
 
   const formatEndingWealth = (r: YearStrategyResult) =>
     formatCad(realMode ? r.endingTotalReal : r.endingTotalNominal, true);
+
+  const formatMilestoneLine = (r: YearStrategyResult) => {
+    const w5 = realMode ? r.wealthAt5YrReal : r.wealthAt5YrNominal;
+    const w10 = realMode ? r.wealthAt10YrReal : r.wealthAt10YrNominal;
+    const fmt = (v: number | null | undefined) =>
+      v === null || v === undefined ? '—' : formatCad(v, true);
+    return `5y ${fmt(w5)} · 10y ${fmt(w10)}`;
+  };
 
   const applyPatch = (r: YearStrategyResult): Partial<SimulationParams> => {
     if (r.paramsPatch) {
@@ -1245,6 +1338,9 @@ export function StrategyOptimizerModal({
                 <div className="font-bold text-emerald-400 text-sm mt-0.5">
                   {formatEndingWealth(summary.bestStrategy)}
                 </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {formatMilestoneLine(summary.bestStrategy)}
+                </div>
               </div>
               <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5">
                 <div className="text-[10px] text-slate-400">
@@ -1369,7 +1465,10 @@ export function StrategyOptimizerModal({
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-100">
-                        {formatEndingWealth(row)}
+                        <div>{formatEndingWealth(row)}</div>
+                        <div className="text-[10px] font-normal text-slate-400">
+                          {formatMilestoneLine(row)}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-amber-300">
                         {(row.tightMonths / 12).toFixed(1)} yrs
@@ -1438,7 +1537,10 @@ export function StrategyOptimizerModal({
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-slate-400">
-                        {formatEndingWealth(row)}
+                        <div>{formatEndingWealth(row)}</div>
+                        <div className="text-[10px] font-normal text-slate-500">
+                          {formatMilestoneLine(row)}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-amber-300/80">
                         {formatPct(row.maxRealPortfolioDrawdown, 1)}

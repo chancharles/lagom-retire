@@ -418,6 +418,15 @@ export function ReplayView({
             realMode ? cohort.endingTotalReal : cohort.endingTotalNominal,
             true,
           )}
+          subtext={`5y: ${
+            (realMode ? cohort.wealthAt5YrReal : cohort.wealthAt5YrNominal) == null
+              ? '—'
+              : formatCad((realMode ? cohort.wealthAt5YrReal : cohort.wealthAt5YrNominal)!, true)
+          } · 10y: ${
+            (realMode ? cohort.wealthAt10YrReal : cohort.wealthAt10YrNominal) == null
+              ? '—'
+              : formatCad((realMode ? cohort.wealthAt10YrReal : cohort.wealthAt10YrNominal)!, true)
+          }`}
           tone="sky"
         />
         <StatPill
@@ -1240,10 +1249,11 @@ export function ReplayView({
 interface StatPillProps {
   label: string;
   value: string;
+  subtext?: string;
   tone: 'emerald' | 'rose' | 'sky' | 'amber' | 'slate';
 }
 
-function StatPill({ label, value, tone }: StatPillProps) {
+function StatPill({ label, value, subtext, tone }: StatPillProps) {
   const textTone = {
     emerald: 'text-emerald-400',
     rose: 'text-rose-400',
@@ -1256,6 +1266,7 @@ function StatPill({ label, value, tone }: StatPillProps) {
     <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
       <div className="text-[11px] text-slate-400">{label}</div>
       <div className={`text-sm font-bold mt-0.5 ${textTone}`}>{value}</div>
+      {subtext && <div className="text-[10px] text-slate-400 mt-0.5">{subtext}</div>}
     </div>
   );
 }

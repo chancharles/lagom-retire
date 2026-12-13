@@ -122,6 +122,8 @@ export function App() {
     isDebouncing: isUpdating,
     enabled: activeTab === 'gauntlet',
     dailySeries: dailySeries ?? undefined,
+    nasdaqSeries,
+    nasdaqDailySeries: nasdaqDailySeries ?? undefined,
     nasdaqLookup,
     scheduledExpenses,
   });
@@ -396,6 +398,8 @@ export function App() {
         onClose={() => setShowOptimizer(false)}
         series={series}
         dailySeries={dailySeries ?? undefined}
+        nasdaqSeries={nasdaqSeries}
+        nasdaqDailySeries={nasdaqDailySeries ?? undefined}
         nasdaqLookup={nasdaqLookup}
         params={debouncedParams}
         realMode={realMode}

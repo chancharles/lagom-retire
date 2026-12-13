@@ -1242,6 +1242,8 @@ function simulateCohortDaily(
 
   const lastSnap = snapshots[snapshots.length - 1];
   const isPartial = monthOffset < targetMonths;
+  const w5 = extractMilestoneWealth(snapshots, depletionYear, 5);
+  const w10 = extractMilestoneWealth(snapshots, depletionYear, 10);
 
   return {
     startYm: startPoint.ym,
@@ -1255,6 +1257,10 @@ function simulateCohortDaily(
     startingInvestableCad,
     endingTotalNominal: lastSnap.totalNominal,
     endingTotalReal: lastSnap.totalReal,
+    wealthAt5YrReal: w5.real,
+    wealthAt5YrNominal: w5.nominal,
+    wealthAt10YrReal: w10.real,
+    wealthAt10YrNominal: w10.nominal,
     minTotalNominal,
     minTotalReal,
     tightMonths: Number(tightMonths.toFixed(2)),
@@ -1500,6 +1506,8 @@ export function simulateCohort(
   }
 
   const lastSnap = snapshots[snapshots.length - 1];
+  const w5 = extractMilestoneWealth(snapshots, depletionYear, 5);
+  const w10 = extractMilestoneWealth(snapshots, depletionYear, 10);
 
   return {
     startYm: startPoint.ym,
@@ -1513,6 +1521,10 @@ export function simulateCohort(
     startingInvestableCad,
     endingTotalNominal: lastSnap.totalNominal,
     endingTotalReal: lastSnap.totalReal,
+    wealthAt5YrReal: w5.real,
+    wealthAt5YrNominal: w5.nominal,
+    wealthAt10YrReal: w10.real,
+    wealthAt10YrNominal: w10.nominal,
     minTotalNominal,
     minTotalReal,
     tightMonths: Number(tightMonths.toFixed(2)),
@@ -1562,6 +1574,29 @@ export function getGauntletCohortSlots(
   return slots;
 }
 
+function extractMilestoneWealth(
+  snapshots: MonthlySnapshot[],
+  depletionYear: number | null,
+  targetYears: 5 | 10,
+): { real: number | null; nominal: number | null } {
+  const targetMonth = targetYears * 12;
+  const snap = snapshots.find((s) => s.monthIndex === targetMonth);
+  if (snap) {
+    return { real: snap.totalReal, nominal: snap.totalNominal };
+  }
+  if (depletionYear !== null && depletionYear <= targetYears) {
+    return { real: 0, nominal: 0 };
+  }
+  return { real: null, nominal: null };
+}
+
+function medianNullable(values: Array<number | null | undefined>): number | null {
+  const valid = values
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    .sort((a, b) => a - b);
+  return valid.length > 0 ? percentile(valid, 0.5) : null;
+}
+
 export function buildGauntletSummary(
   completeCohorts: CohortResult[],
   partialCohorts: CohortResult[],
@@ -1593,6 +1628,10 @@ export function buildGauntletSummary(
     medianEndingNominal: percentile(sortedNominal, 0.5),
     p10EndingNominal: percentile(sortedNominal, 0.1),
     worstEndingNominal: sortedNominal[0] ?? 0,
+    medianWealthAt5YrReal: medianNullable(completeCohorts.map((c) => c.wealthAt5YrReal)),
+    medianWealthAt5YrNominal: medianNullable(completeCohorts.map((c) => c.wealthAt5YrNominal)),
+    medianWealthAt10YrReal: medianNullable(completeCohorts.map((c) => c.wealthAt10YrReal)),
+    medianWealthAt10YrNominal: medianNullable(completeCohorts.map((c) => c.wealthAt10YrNominal)),
     worstDepletionYear: failedYears.length > 0 ? Math.min(...failedYears) : null,
   };
 }
