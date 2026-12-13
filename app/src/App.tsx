@@ -7,7 +7,6 @@ import { StrategyGuideModal } from './components/StrategyGuideModal';
 import { StrategyOptimizerModal } from './components/StrategyOptimizerModal';
 import {
   DEFAULT_PARAMS,
-  runHistoricalGauntlet,
 } from './engine/simulator';
 import {
   buildDailySeries,
@@ -28,6 +27,7 @@ import {
   saveConfiguration,
 } from './utils/storage';
 import { useDebouncedValue } from './utils/useDebouncedValue';
+import { useIncrementalGauntlet } from './utils/useIncrementalGauntlet';
 
 type ActiveTab = 'gauntlet' | 'replay';
 
@@ -116,16 +116,16 @@ export function App() {
     [nasdaqSeries, nasdaqDailySeries],
   );
 
-  const gauntletSummary = useMemo(() => {
-    if (!series || activeTab !== 'gauntlet') return null;
-    return runHistoricalGauntlet(
-      series,
-      debouncedParams,
-      dailySeries ?? undefined,
-      nasdaqLookup,
-      scheduledExpenses,
-    );
-  }, [series, activeTab, debouncedParams, dailySeries, nasdaqLookup, scheduledExpenses]);
+  const gauntlet = useIncrementalGauntlet({
+    series,
+    params: debouncedParams,
+    isDebouncing: isUpdating,
+    enabled: activeTab === 'gauntlet',
+    dailySeries: dailySeries ?? undefined,
+    nasdaqLookup,
+    scheduledExpenses,
+  });
+  const gauntletSummary = gauntlet.summary;
 
   if (error) {
     return (
@@ -288,16 +288,18 @@ export function App() {
         />
 
         <div className="flex-1 min-w-0 relative">
-          {isUpdating && (
+          {isUpdating && activeTab === 'replay' && (
             <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-2.5 rounded-full bg-slate-900/95 border border-emerald-400/60 px-5 py-2.5 text-sm font-semibold text-emerald-300 shadow-2xl shadow-emerald-950/60 backdrop-blur-md">
               <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
               Updating simulation...
             </div>
           )}
-          <div className={isUpdating ? 'opacity-80 transition-opacity' : 'transition-opacity'}>
+          <div className={isUpdating && activeTab === 'replay' ? 'opacity-80 transition-opacity' : 'transition-opacity'}>
             {activeTab === 'gauntlet' && gauntletSummary && (
               <GauntletView
                 summary={gauntletSummary}
+                cohortSlots={gauntlet.cohortSlots}
+                pendingStartYms={gauntlet.pendingStartYms}
                 realMode={realMode}
                 horizonYears={debouncedParams.horizonYears}
                 includePartialHorizon={debouncedParams.includePartialHorizon}

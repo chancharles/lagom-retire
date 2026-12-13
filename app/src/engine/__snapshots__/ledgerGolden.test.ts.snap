@@ -1,0 +1,379 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`account ledger golden master > daily-cash-bucket-dynamic is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 401962,
+  "snapshotsDigest": "f505877f062c2ea4:94059",
+  "transactionsDigest": "c2354ac4-518cd3a5:176451",
+  "txCount": 273,
+  "typeCounts": {
+    "buy": 9,
+    "dividend": 12,
+    "expense_sell": 84,
+    "interest": 12,
+    "sell": 4,
+    "tax": 5,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > daily-dca is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1338147,
+  "snapshotsDigest": "61e5f3dd-1dcfd581:95748",
+  "transactionsDigest": "e46eb290-32c6b35c:186950",
+  "txCount": 285,
+  "typeCounts": {
+    "buy": 18,
+    "dividend": 12,
+    "expense_sell": 70,
+    "interest": 12,
+    "sell": 18,
+    "tax": 8,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > daily-default is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1341013,
+  "snapshotsDigest": "8a803f466533495c:96325",
+  "transactionsDigest": "535aff65-22bb022e:184068",
+  "txCount": 277,
+  "typeCounts": {
+    "buy": 7,
+    "dividend": 12,
+    "expense_sell": 63,
+    "interest": 12,
+    "sell": 27,
+    "tax": 9,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > daily-dip-buy-ath-sell is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1702772,
+  "snapshotsDigest": "0ff89228-1ea011c:95249",
+  "transactionsDigest": "98430486-20cb469e:169168",
+  "txCount": 255,
+  "typeCounts": {
+    "buy": 4,
+    "dividend": 12,
+    "expense_sell": 65,
+    "interest": 12,
+    "sell": 7,
+    "tax": 8,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > daily-drawdown-exit is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 2013504,
+  "snapshotsDigest": "058c2fa6-60f4540e:94767",
+  "transactionsDigest": "4d0b0e37-625dae21:169453",
+  "txCount": 257,
+  "typeCounts": {
+    "buy": 8,
+    "dividend": 12,
+    "expense_sell": 53,
+    "interest": 12,
+    "sell": 15,
+    "tax": 10,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > daily-guardrails-1973 is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1989467,
+  "snapshotsDigest": "b71002ba-1cc910a8:95943",
+  "transactionsDigest": "40ca0c2c62fb20d3:181258",
+  "txCount": 273,
+  "typeCounts": {
+    "buy": 6,
+    "dividend": 12,
+    "expense_sell": 66,
+    "interest": 12,
+    "sell": 20,
+    "tax": 10,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > daily-unfunded is unchanged 1`] = `
+{
+  "depleted": true,
+  "endingTotalReal": 0,
+  "snapshotsDigest": "ba8e9e8859f50563:75554",
+  "transactionsDigest": "bfeeb1ee-4bf2faee:37616",
+  "txCount": 60,
+  "typeCounts": {
+    "buy": 2,
+    "dividend": 2,
+    "expense_sell": 27,
+    "interest": 2,
+    "tax": 2,
+    "withdrawal": 25,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-cash-bucket-1973 is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1832821,
+  "snapshotsDigest": "09ea9d1434e6f2cd:96067",
+  "transactionsDigest": "b1d75492-33295b41:190069",
+  "txCount": 289,
+  "typeCounts": {
+    "buy": 6,
+    "dividend": 12,
+    "expense_sell": 67,
+    "interest": 12,
+    "sell": 35,
+    "tax": 10,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-cash-bucket-dynamic is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 402067,
+  "snapshotsDigest": "efd39363-5b3bdbdc:94076",
+  "transactionsDigest": "b737bbcb-20b28d01:175670",
+  "txCount": 273,
+  "typeCounts": {
+    "buy": 9,
+    "dividend": 12,
+    "expense_sell": 84,
+    "interest": 12,
+    "sell": 4,
+    "tax": 5,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-dca is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1341539,
+  "snapshotsDigest": "1f68224b-74855c09:95705",
+  "transactionsDigest": "e621b5505671fef8:187892",
+  "txCount": 288,
+  "typeCounts": {
+    "buy": 18,
+    "dividend": 12,
+    "expense_sell": 70,
+    "interest": 12,
+    "sell": 21,
+    "tax": 8,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-default is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1348444,
+  "snapshotsDigest": "418b74b6-7dbf3f45:96231",
+  "transactionsDigest": "d211a29804291323:189685",
+  "txCount": 288,
+  "typeCounts": {
+    "buy": 7,
+    "dividend": 12,
+    "expense_sell": 66,
+    "interest": 12,
+    "sell": 35,
+    "tax": 9,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-dip-buy-ath-sell is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1796919,
+  "snapshotsDigest": "6529a36c305268bc:95250",
+  "transactionsDigest": "5b596ebe6638a5c4:169131",
+  "txCount": 256,
+  "typeCounts": {
+    "buy": 4,
+    "dividend": 11,
+    "expense_sell": 64,
+    "interest": 12,
+    "sell": 9,
+    "tax": 9,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-drawdown-exit is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 2218371,
+  "snapshotsDigest": "2036e3be-2f4e4450:95022",
+  "transactionsDigest": "5761972b7eef186f:179140",
+  "txCount": 274,
+  "typeCounts": {
+    "buy": 6,
+    "dividend": 11,
+    "expense_sell": 71,
+    "interest": 12,
+    "sell": 17,
+    "tax": 10,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-drawdown-tranches is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1310690,
+  "snapshotsDigest": "c1470f1a4c2c4de8:95424",
+  "transactionsDigest": "3caeb41f-f9a3e2e:192317",
+  "txCount": 298,
+  "typeCounts": {
+    "buy": 27,
+    "dividend": 12,
+    "expense_sell": 74,
+    "interest": 12,
+    "sell": 19,
+    "tax": 7,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-glidepath-threshold is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 3732339,
+  "snapshotsDigest": "b6ed140b23e13c8b:95701",
+  "transactionsDigest": "889c75e1717687dd:264613",
+  "txCount": 414,
+  "typeCounts": {
+    "buy": 9,
+    "dividend": 12,
+    "expense_sell": 123,
+    "interest": 12,
+    "sell": 99,
+    "tax": 12,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-guardrails is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1977680,
+  "snapshotsDigest": "fde7e8545e0762a1:96188",
+  "transactionsDigest": "f63503de78f3042c:186825",
+  "txCount": 283,
+  "typeCounts": {
+    "buy": 6,
+    "dividend": 12,
+    "expense_sell": 61,
+    "interest": 12,
+    "sell": 35,
+    "tax": 10,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-no-expenses is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1424754,
+  "snapshotsDigest": "d7de6ebd-4020650f:96264",
+  "transactionsDigest": "f0da6baf6286cd90:186371",
+  "txCount": 283,
+  "typeCounts": {
+    "buy": 7,
+    "dividend": 12,
+    "expense_sell": 63,
+    "interest": 12,
+    "sell": 35,
+    "tax": 10,
+    "withdrawal": 144,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-spend-first is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 402067,
+  "snapshotsDigest": "efd39363-5b3bdbdc:94076",
+  "transactionsDigest": "b737bbcb-20b28d01:175670",
+  "txCount": 273,
+  "typeCounts": {
+    "buy": 9,
+    "dividend": 12,
+    "expense_sell": 84,
+    "interest": 12,
+    "sell": 4,
+    "tax": 5,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-tfsa-first is unchanged 1`] = `
+{
+  "depleted": false,
+  "endingTotalReal": 1305079,
+  "snapshotsDigest": "563b3770-ca25a56:93943",
+  "transactionsDigest": "df9b115375b60f6d:187247",
+  "txCount": 291,
+  "typeCounts": {
+    "buy": 7,
+    "dividend": 12,
+    "expense_sell": 67,
+    "interest": 12,
+    "sell": 35,
+    "tax": 11,
+    "withdrawal": 147,
+  },
+}
+`;
+
+exports[`account ledger golden master > monthly-unfunded is unchanged 1`] = `
+{
+  "depleted": true,
+  "endingTotalReal": 0,
+  "snapshotsDigest": "2052840d026183a9:75536",
+  "transactionsDigest": "b097e1c73569abec:36717",
+  "txCount": 59,
+  "typeCounts": {
+    "buy": 2,
+    "dividend": 2,
+    "expense_sell": 27,
+    "interest": 2,
+    "tax": 1,
+    "withdrawal": 25,
+  },
+}
+`;

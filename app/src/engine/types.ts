@@ -1,3 +1,5 @@
+import type { JournalEntry } from './doubleEntryLedger';
+
 export interface RawSp500Entry {
   d: string;
   c: number;
@@ -279,6 +281,7 @@ export interface CohortResult {
   totalWithdrawnReal: number;
   snapshots: MonthlySnapshot[];
   transactions?: TradeTransaction[];
+  journal?: JournalEntry[];
 }
 
 export interface GauntletSummary {

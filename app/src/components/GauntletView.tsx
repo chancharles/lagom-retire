@@ -11,10 +11,12 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  Loader2,
   ShieldCheck,
   TrendingDown,
   Trophy,
 } from 'lucide-react';
+import type { GauntletCohortSlot } from '../engine/simulator';
 import type {
   CohortResult,
   GauntletSummary,
@@ -23,6 +25,8 @@ import { formatCad, formatPct } from '../utils/format';
 
 interface GauntletViewProps {
   summary: GauntletSummary;
+  cohortSlots?: GauntletCohortSlot[];
+  pendingStartYms?: ReadonlySet<string>;
   realMode: boolean;
   horizonYears: number;
   includePartialHorizon?: boolean;
@@ -52,6 +56,8 @@ function formatTightYears(tightMonths: number): string {
 
 export function GauntletView({
   summary,
+  cohortSlots,
+  pendingStartYms,
   realMode,
   horizonYears,
   includePartialHorizon = false,
@@ -142,6 +148,52 @@ export function GauntletView({
 
   const bestStartYm = bestCohort?.startYm ?? null;
   const worstStartYm = worstCohort?.startYm ?? null;
+  const hasCompleteCohorts = summary.totalCompleteCount > 0;
+
+  const cohortByYm = useMemo(() => {
+    const map = new Map<string, CohortResult>();
+    for (const c of summary.completeCohorts) {
+      map.set(c.startYm, c);
+    }
+    for (const c of summary.partialCohorts) {
+      map.set(c.startYm, c);
+    }
+    return map;
+  }, [summary.completeCohorts, summary.partialCohorts]);
+
+  const { completeSlots, partialSlots } = useMemo(() => {
+    if (cohortSlots) {
+      const complete: GauntletCohortSlot[] = [];
+      const partial: GauntletCohortSlot[] = [];
+      for (const slot of cohortSlots) {
+        if (slot.isPartial && !includePartialHorizon) {
+          partial.push(slot);
+        } else {
+          complete.push(slot);
+        }
+      }
+      return { completeSlots: complete, partialSlots: partial };
+    }
+    return {
+      completeSlots: summary.completeCohorts.map((c, idx) => ({
+        seriesIndex: idx,
+        startYm: c.startYm,
+        startYear: c.startYear,
+        isPartial: c.isPartial,
+      })),
+      partialSlots: summary.partialCohorts.map((c, idx) => ({
+        seriesIndex: idx,
+        startYm: c.startYm,
+        startYear: c.startYear,
+        isPartial: c.isPartial,
+      })),
+    };
+  }, [
+    cohortSlots,
+    includePartialHorizon,
+    summary.completeCohorts,
+    summary.partialCohorts,
+  ]);
 
   const getTileColor = (c: CohortResult) => {
     if (!c.survived) {
@@ -160,21 +212,33 @@ export function GauntletView({
         <KpiCard
           icon={<ShieldCheck className="w-5 h-5 text-emerald-400" />}
           label={`${horizonYears}-Yr Survival Rate`}
-          value={formatPct(summary.survivalRate, 1)}
-          subtext={`${summary.survivalCount} of ${summary.totalCompleteCount} ${includePartialHorizon ? 'eras incl. partial' : 'complete eras'} (1928–${1928 + summary.totalCompleteCount - 1})`}
-          accent={summary.survivalRate >= 0.9 ? 'emerald' : summary.survivalRate >= 0.75 ? 'amber' : 'rose'}
+          value={hasCompleteCohorts ? formatPct(summary.survivalRate, 1) : '—'}
+          subtext={
+            hasCompleteCohorts
+              ? `${summary.survivalCount} of ${summary.totalCompleteCount} ${includePartialHorizon ? 'eras incl. partial' : 'complete eras'} (1928–${1928 + summary.totalCompleteCount - 1})`
+              : 'Calculating historical eras...'
+          }
+          accent={
+            !hasCompleteCohorts
+              ? 'emerald'
+              : summary.survivalRate >= 0.9
+                ? 'emerald'
+                : summary.survivalRate >= 0.75
+                  ? 'amber'
+                  : 'rose'
+          }
         />
         <KpiCard
           icon={<Trophy className="w-5 h-5 text-sky-400" />}
           label={`Median Ending Wealth (${realMode ? 'Real' : 'Nominal'})`}
-          value={formatCad(medianEnding, true)}
+          value={hasCompleteCohorts ? formatCad(medianEnding, true) : '—'}
           subtext={`After ${horizonYears} yrs of inflation-adjusted spending`}
           accent="sky"
         />
         <KpiCard
           icon={<TrendingDown className="w-5 h-5 text-amber-400" />}
           label={`10th-Percentile Outcome`}
-          value={formatCad(p10Ending, true)}
+          value={hasCompleteCohorts ? formatCad(p10Ending, true) : '—'}
           subtext="Bottom decile of historical start years"
           accent="amber"
         />
@@ -182,14 +246,18 @@ export function GauntletView({
           icon={<AlertTriangle className="w-5 h-5 text-rose-400" />}
           label="Worst-Case Cohort"
           value={
-            summary.worstDepletionYear !== null
-              ? `Depleted Yr ${summary.worstDepletionYear}`
-              : formatCad(worstEnding, true)
+            !hasCompleteCohorts
+              ? '—'
+              : summary.worstDepletionYear !== null
+                ? `Depleted Yr ${summary.worstDepletionYear}`
+                : formatCad(worstEnding, true)
           }
           subtext={
-            summary.worstDepletionYear !== null
-              ? `Earliest depletion across all ${summary.totalCompleteCount} eras`
-              : 'All historical eras survived!'
+            !hasCompleteCohorts
+              ? 'Calculating historical eras...'
+              : summary.worstDepletionYear !== null
+                ? `Earliest depletion across all ${summary.totalCompleteCount} eras`
+                : 'All historical eras survived!'
           }
           accent={summary.worstDepletionYear !== null ? 'rose' : 'emerald'}
         />
@@ -265,8 +333,40 @@ export function GauntletView({
         </div>
 
         <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-10 gap-2">
-          {summary.completeCohorts.map((c) => {
-            const crash = CRASH_YEAR_LABELS[c.startYear];
+          {completeSlots.map((slot) => {
+            const c = cohortByYm.get(slot.startYm);
+            const isPending = Boolean(pendingStartYms?.has(slot.startYm));
+            const crash = CRASH_YEAR_LABELS[slot.startYear];
+
+            if (!c) {
+              const selectedRing =
+                selectedStartYm === slot.startYm
+                  ? 'ring-2 ring-white'
+                  : crash
+                    ? 'ring-1 ring-violet-400/80'
+                    : '';
+              return (
+                <button
+                  key={slot.startYm}
+                  type="button"
+                  onClick={() => onSelectCohort(slot.startYm)}
+                  aria-busy={isPending || undefined}
+                  className={`relative rounded-lg border px-1.5 py-2 text-center transition cursor-pointer bg-slate-800/40 border-slate-700/60 text-slate-300 hover:bg-slate-800/70 ${selectedRing}`}
+                  title={`${slot.startYm}: Updating… Click to inspect replay${crash ? ` · ${crash.full}` : ''}`}
+                >
+                  <div className="text-xs font-bold">{slot.startYear}</div>
+                  <div className="my-1 flex justify-center">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                  </div>
+                  {crash && (
+                    <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate mt-0.5">
+                      {crash.short}
+                    </div>
+                  )}
+                </button>
+              );
+            }
+
             const isBest = c.startYm === bestStartYm;
             const isWorst = c.startYm === worstStartYm;
             const highlightRing =
@@ -289,6 +389,7 @@ export function GauntletView({
               isBest ? 'Highest Return' : null,
               isWorst ? 'Lowest Return' : null,
               crash ? crash.full : null,
+              isPending ? 'Updating…' : null,
             ].filter(Boolean);
             const outcomeText = c.survived
               ? `Survived (${formatCad(endingValue(c), true)})`
@@ -299,79 +400,134 @@ export function GauntletView({
                 key={c.startYm}
                 type="button"
                 onClick={() => onSelectCohort(c.startYm)}
-                className={`rounded-lg border px-1.5 py-2 text-center transition cursor-pointer ${getTileColor(c)} ${highlightRing}`}
+                aria-busy={isPending || undefined}
+                className={`relative rounded-lg border px-1.5 py-2 text-center transition cursor-pointer ${getTileColor(c)} ${highlightRing}`}
                 title={`${c.startYm}: ${outcomeText}${tooltipTags.length > 0 ? ` · ${tooltipTags.join(' · ')}` : ''}`}
               >
-                <div className="text-xs font-bold">{c.startYear}</div>
-                <div className="text-[9px] opacity-60 leading-tight">
-                  ends {c.endYm.slice(0, 4)}
+                {isPending && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 right-1"
+                  >
+                    <Loader2 className="w-3 h-3 animate-spin text-emerald-300" />
+                  </span>
+                )}
+                <div className={isPending ? 'opacity-65' : undefined}>
+                  <div className="text-xs font-bold">{c.startYear}</div>
+                  <div className="text-[9px] opacity-60 leading-tight">
+                    ends {c.endYm.slice(0, 4)}
+                  </div>
+                  <div className="text-[10px] opacity-85 truncate">
+                    {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
+                  </div>
+                  {isTight && tightLabel && (
+                    <div className="text-[9px] font-medium text-amber-300 leading-tight truncate">
+                      Tight {tightLabel}
+                    </div>
+                  )}
+                  {isBest && (
+                    <div className="text-[9px] font-bold text-yellow-300 leading-tight mt-0.5">
+                      ★ Best
+                    </div>
+                  )}
+                  {isWorst && (
+                    <div className="text-[9px] font-bold text-rose-300 leading-tight mt-0.5">
+                      ▼ Worst
+                    </div>
+                  )}
+                  {crash && (
+                    <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate mt-0.5">
+                      {crash.short}
+                    </div>
+                  )}
                 </div>
-                <div className="text-[10px] opacity-85 truncate">
-                  {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
-                </div>
-                {isTight && tightLabel && (
-                  <div className="text-[9px] font-medium text-amber-300 leading-tight truncate">
-                    Tight {tightLabel}
-                  </div>
-                )}
-                {isBest && (
-                  <div className="text-[9px] font-bold text-yellow-300 leading-tight mt-0.5">
-                    ★ Best
-                  </div>
-                )}
-                {isWorst && (
-                  <div className="text-[9px] font-bold text-rose-300 leading-tight mt-0.5">
-                    ▼ Worst
-                  </div>
-                )}
-                {crash && (
-                  <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate mt-0.5">
-                    {crash.short}
-                  </div>
-                )}
               </button>
             );
           })}
         </div>
 
-        {summary.partialCohorts.length > 0 && (
+        {partialSlots.length > 0 && (
           <div className="pt-3 border-t border-slate-800/80 space-y-2">
             <div className="text-xs font-medium text-slate-400">
               Partial-Horizon Stress Tests (&lt;{horizonYears} yrs available through 2026-11)
               {' · '}
               Partial Survival Rate:{' '}
               <strong className="text-slate-200">
-                {summary.partialCohorts.filter((c) => c.survived).length} of {summary.partialCohorts.length} (
-                {formatPct(summary.partialCohorts.filter((c) => c.survived).length / summary.partialCohorts.length, 1)})
+                {summary.partialCohorts.length > 0
+                  ? `${summary.partialCohorts.filter((c) => c.survived).length} of ${summary.partialCohorts.length} (${formatPct(summary.partialCohorts.filter((c) => c.survived).length / summary.partialCohorts.length, 1)})`
+                  : 'Calculating...'}
               </strong>
             </div>
             <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-10 gap-2">
-              {summary.partialCohorts.map((c) => {
-                const crash = CRASH_YEAR_LABELS[c.startYear];
+              {partialSlots.map((slot) => {
+                const c = cohortByYm.get(slot.startYm);
+                const isPending = Boolean(pendingStartYms?.has(slot.startYm));
+                const crash = CRASH_YEAR_LABELS[slot.startYear];
+
+                if (!c) {
+                  const selectedRing =
+                    selectedStartYm === slot.startYm
+                      ? 'ring-2 ring-white'
+                      : crash
+                        ? 'ring-1 ring-violet-400/80'
+                        : '';
+                  return (
+                    <button
+                      key={slot.startYm}
+                      type="button"
+                      onClick={() => onSelectCohort(slot.startYm)}
+                      aria-busy={isPending || undefined}
+                      className={`relative rounded-md border px-1.5 py-1.5 text-center text-[11px] transition cursor-pointer bg-slate-800/40 border-slate-700/60 text-slate-300 hover:bg-slate-800/70 ${selectedRing}`}
+                      title={`${slot.startYm}: Updating… Click to inspect replay${crash ? ` · ${crash.full}` : ''}`}
+                    >
+                      <div className="font-semibold">{slot.startYear}</div>
+                      <div className="my-0.5 flex justify-center">
+                        <Loader2 className="w-3 h-3 animate-spin text-emerald-400" />
+                      </div>
+                      {crash && (
+                        <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate">
+                          {crash.short}
+                        </div>
+                      )}
+                    </button>
+                  );
+                }
+
                 return (
                   <button
                     key={c.startYm}
                     type="button"
                     onClick={() => onSelectCohort(c.startYm)}
-                    className={`rounded-md border px-1.5 py-1.5 text-center text-[11px] transition cursor-pointer ${getTileColor(c)} ${
+                    aria-busy={isPending || undefined}
+                    className={`relative rounded-md border px-1.5 py-1.5 text-center text-[11px] transition cursor-pointer ${getTileColor(c)} ${
                       selectedStartYm === c.startYm
                         ? 'ring-2 ring-white'
                         : crash
                           ? 'ring-1 ring-violet-400/80'
                           : ''
                     }`}
-                    title={`${c.startYm} (${c.yearsSimulated} yrs elapsed): ${c.survived ? `Survived (${formatCad(endingValue(c), true)})` : `Depleted Yr ${c.depletionYear}`}${crash ? ` · ${crash.full}` : ''}`}
+                    title={`${c.startYm} (${c.yearsSimulated} yrs elapsed): ${c.survived ? `Survived (${formatCad(endingValue(c), true)})` : `Depleted Yr ${c.depletionYear}`}${crash ? ` · ${crash.full}` : ''}${isPending ? ' · Updating…' : ''}`}
                   >
-                    <div className="font-semibold">{c.startYear}</div>
-                    <div className="text-[9px] opacity-60 leading-tight">ends {c.endYm.slice(0, 4)}</div>
-                    <div className="text-[10px] opacity-85 truncate">
-                      {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
-                    </div>
-                    {crash && (
-                      <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate">
-                        {crash.short}
-                      </div>
+                    {isPending && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1 right-1"
+                      >
+                        <Loader2 className="w-2.5 h-2.5 animate-spin text-emerald-300" />
+                      </span>
                     )}
+                    <div className={isPending ? 'opacity-65' : undefined}>
+                      <div className="font-semibold">{c.startYear}</div>
+                      <div className="text-[9px] opacity-60 leading-tight">ends {c.endYm.slice(0, 4)}</div>
+                      <div className="text-[10px] opacity-85 truncate">
+                        {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
+                      </div>
+                      {crash && (
+                        <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate">
+                          {crash.short}
+                        </div>
+                      )}
+                    </div>
                   </button>
                 );
               })}

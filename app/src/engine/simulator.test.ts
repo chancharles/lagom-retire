@@ -15,6 +15,7 @@ import {
 import {
   buildDeploymentCombinationConfigs,
   buildDeploymentGridEntries,
+  buildGauntletSummary,
   compareStrategies,
   DEFAULT_PARAMS,
   evaluateGridEntry,
@@ -24,6 +25,7 @@ import {
   getAllStartIndices,
   getAvailableStartYears,
   getCompleteStartIndices,
+  getGauntletCohortSlots,
   isCashStartStrategy,
   runHistoricalGauntlet,
   simulateCohort,
@@ -987,6 +989,33 @@ describe('S&P 500 Simulation Engine', () => {
 
     expect(affectedCohort).toBeDefined();
     expect(affectedCohort!.endingTotalNominal).toBeLessThan(baseline.endingTotalNominal);
+  });
+
+  it('matches runHistoricalGauntlet when assembled incrementally from cohort slots', () => {
+    for (const includePartialHorizon of [false, true]) {
+      const params: SimulationParams = {
+        ...TEST_PARAMS,
+        horizonYears: 30,
+        includePartialHorizon,
+      };
+      const expected = runHistoricalGauntlet(series, params);
+      const slots = getGauntletCohortSlots(series, params.horizonYears);
+      const completeCohorts = [];
+      const partialCohorts = [];
+
+      for (const slot of slots) {
+        const result = simulateCohort(series, slot.seriesIndex, params);
+        expect(result.isPartial).toBe(slot.isPartial);
+        if (slot.isPartial && !params.includePartialHorizon) {
+          partialCohorts.push(result);
+        } else {
+          completeCohorts.push(result);
+        }
+      }
+
+      const incremental = buildGauntletSummary(completeCohorts, partialCohorts);
+      expect(incremental).toEqual(expected);
+    }
   });
 
   it('records the unfunded portion when a dated expense exceeds all available funds', () => {
