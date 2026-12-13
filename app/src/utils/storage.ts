@@ -17,15 +17,50 @@ function validateScheduledExpenses(value: unknown): ScheduledExpenseCommand[] {
   return value.filter((item): item is ScheduledExpenseCommand => {
     if (typeof item !== 'object' || item === null) return false;
     const command = item as Record<string, unknown>;
-    return (
-      typeof command.id === 'string' &&
-      ((typeof command.yearsAfterStart === 'number' && Number.isFinite(command.yearsAfterStart) && command.yearsAfterStart >= 0) ||
-        (typeof command.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(command.date) && !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`)))) &&
-      typeof command.description === 'string' &&
-      command.description.trim().length > 0 &&
+    if (typeof command.id !== 'string' || !command.id) return false;
+    if (typeof command.description !== 'string' || command.description.trim().length === 0) {
+      return false;
+    }
+
+    const validKind =
+      command.kind === undefined ||
+      command.kind === 'expense' ||
+      command.kind === 'taxable_income' ||
+      command.kind === 'non_taxable_income';
+    if (!validKind) return false;
+
+    const hasValidReal =
+      typeof command.amountReal === 'number' &&
+      Number.isFinite(command.amountReal) &&
+      command.amountReal > 0;
+    const hasValidNominal =
       typeof command.amountNominal === 'number' &&
       Number.isFinite(command.amountNominal) &&
-      command.amountNominal > 0
+      command.amountNominal > 0;
+    if (!hasValidReal && !hasValidNominal) return false;
+
+    if (command.frequency === 'periodic') {
+      return (
+        typeof command.intervalMonths === 'number' &&
+        Number.isInteger(command.intervalMonths) &&
+        command.intervalMonths >= 1 &&
+        typeof command.startYear === 'number' &&
+        Number.isFinite(command.startYear) &&
+        command.startYear >= 1 &&
+        typeof command.endYear === 'number' &&
+        Number.isFinite(command.endYear) &&
+        command.endYear >= command.startYear
+      );
+    }
+
+    return (
+      (command.frequency === undefined || command.frequency === 'one_time') &&
+      ((typeof command.yearsAfterStart === 'number' &&
+        Number.isFinite(command.yearsAfterStart) &&
+        command.yearsAfterStart >= 0) ||
+        (typeof command.date === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(command.date) &&
+          !Number.isNaN(Date.parse(`${command.date}T00:00:00Z`))))
     );
   });
 }

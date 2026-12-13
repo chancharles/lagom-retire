@@ -1052,6 +1052,108 @@ describe('S&P 500 Simulation Engine', () => {
     expect(result.survived).toBe(false);
   });
 
+  it('inflates today-dollar scheduled expenses by cpiFactor at execution', () => {
+    const idx2000 = findIndexByYm(series, '2000-01');
+    const inflationRate = 0.03;
+    const event = {
+      id: 'real-expense',
+      kind: 'expense' as const,
+      frequency: 'one_time' as const,
+      yearsAfterStart: 2,
+      description: 'Future roof',
+      amountReal: 10_000,
+    };
+    const result = simulateCohort(series, idx2000, {
+      ...TEST_PARAMS,
+      horizonYears: 3,
+      inflationRate,
+      annualSpendingCad: 0,
+      cashReserveCad: 0,
+      withdrawalStrategy: 'fixed',
+    }, undefined, {
+      recordTransactions: true,
+      scheduledExpenses: [event],
+    });
+
+    const tx = result.transactions?.find((item) => item.commandId === event.id);
+    expect(tx).toBeDefined();
+    expect(tx!.requestedNominal).toBeCloseTo(10_000 * Math.pow(1 + inflationRate, 2), -1);
+  });
+
+  it('fires periodic scheduled events every N months between startYear and endYear', () => {
+    const idx2000 = findIndexByYm(series, '2000-01');
+    const event = {
+      id: 'periodic-pension',
+      kind: 'non_taxable_income' as const,
+      frequency: 'periodic' as const,
+      intervalMonths: 6,
+      startYear: 2,
+      endYear: 3,
+      description: 'Semi-annual non-taxable benefit',
+      amountReal: 5_000,
+    };
+    const result = simulateCohort(series, idx2000, {
+      ...TEST_PARAMS,
+      horizonYears: 4,
+      inflationRate: 0.02,
+      annualSpendingCad: 0,
+      cashReserveCad: 0,
+      withdrawalStrategy: 'fixed',
+    }, undefined, {
+      recordTransactions: true,
+      scheduledExpenses: [event],
+    });
+
+    const matches = result.transactions?.filter((item) => item.commandId === event.id) ?? [];
+    expect(matches).toHaveLength(4);
+    expect(matches.map((m) => m.ym)).toEqual(['2001-02', '2001-08', '2002-02', '2002-08']);
+  });
+
+  it('deducts Canadian marginal tax for taxable scheduled income but not non-taxable income', () => {
+    const idx2000 = findIndexByYm(series, '2000-01');
+    const baseParams: SimulationParams = {
+      ...TEST_PARAMS,
+      horizonYears: 2,
+      inflationRate: 0.02,
+      annualSpendingCad: 0,
+      cashReserveCad: 0,
+      currentEquityPct: 0,
+      deploymentStrategy: 'all_cash',
+      withdrawalStrategy: 'fixed',
+    };
+
+    const nonTaxable = simulateCohort(series, idx2000, baseParams, undefined, {
+      recordTransactions: true,
+      scheduledExpenses: [{
+        id: 'inc-nontax',
+        kind: 'non_taxable_income',
+        frequency: 'one_time',
+        yearsAfterStart: 1,
+        description: 'Tax-free gift',
+        amountReal: 50_000,
+      }],
+    });
+    const taxable = simulateCohort(series, idx2000, baseParams, undefined, {
+      recordTransactions: true,
+      scheduledExpenses: [{
+        id: 'inc-tax',
+        kind: 'taxable_income',
+        frequency: 'one_time',
+        yearsAfterStart: 1,
+        description: 'Consulting income',
+        amountReal: 50_000,
+      }],
+    });
+
+    const nonTaxTx = nonTaxable.transactions?.find((t) => t.commandId === 'inc-nontax');
+    const taxTx = taxable.transactions?.find((t) => t.commandId === 'inc-tax');
+    expect(nonTaxTx?.type).toBe('income');
+    expect(taxTx?.type).toBe('income');
+    expect(nonTaxTx!.amountNominal).toBeCloseTo(nonTaxTx!.requestedNominal!, 1);
+    expect(taxTx!.amountNominal).toBeLessThan(taxTx!.requestedNominal!);
+    expect(taxable.endingTotalNominal).toBeLessThan(nonTaxable.endingTotalNominal);
+  });
+
   it('supports blending S&P 500 with NASDAQ, nasdaqDividendYield, and athTriggerIndex', () => {
     const ndxMonthly = buildMonthlySeries(nasdaqRaw as RawSp500File);
     const ndxDaily = buildDailySeries(nasdaqRaw as RawSp500File);

@@ -84,16 +84,32 @@ export interface NasdaqLookup {
 
 export type AccountType = 'non_reg' | 'tfsa' | 'rrsp';
 
+export type ScheduledEventKind = 'expense' | 'taxable_income' | 'non_taxable_income';
+export type ScheduledEventFrequency = 'one_time' | 'periodic';
+
 export interface ScheduledExpenseCommand {
   id: string;
-  /** Elapsed years from the cohort's retirement start. */
+  /** Event category; defaults to 'expense' for legacy commands. */
+  kind?: ScheduledEventKind;
+  /** Frequency mode; defaults to 'one_time' for legacy commands. */
+  frequency?: ScheduledEventFrequency;
+  /** Interval in months for periodic events (integer >= 1). */
+  intervalMonths?: number;
+  /** 1-based starting retirement year for periodic events. */
+  startYear?: number;
+  /** 1-based ending retirement year for periodic events. */
+  endYear?: number;
+  /** Elapsed years from the cohort's retirement start (one-time events). */
   yearsAfterStart?: number;
   /** Legacy absolute date, retained for commands saved by older versions. */
   date?: string;
   /** Populated by the step scheduler with the day/month step that applies it. */
   appliedDate?: string;
   description: string;
-  amountNominal: number;
+  /** Amount in today's (Day-1 real) dollars; inflated by cpiFactor at execution. */
+  amountReal?: number;
+  /** Legacy nominal amount at event date; retained for older saved commands & tests. */
+  amountNominal?: number;
 }
 
 export type ProvinceCode =
@@ -237,7 +253,7 @@ export interface AnnualTaxBreakdown {
 }
 
 export interface TradeTransaction {
-  type: 'buy' | 'sell' | 'expense_sell' | 'tax' | 'wait' | 'withdrawal' | 'dividend' | 'interest';
+  type: 'buy' | 'sell' | 'expense_sell' | 'tax' | 'wait' | 'withdrawal' | 'dividend' | 'interest' | 'income';
   date: string;
   appliedDate?: string;
   ym: string;

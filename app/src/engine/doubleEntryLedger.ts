@@ -13,6 +13,7 @@ export type AssetAccount =
   | 'equity:opening_balance'
   | 'income:market_return'
   | 'income:cash_interest'
+  | 'income:scheduled_income'
   | 'expense:spending'
   | 'expense:withholding_tax'
   | 'expense:annual_tax';
@@ -25,6 +26,7 @@ export type WrapperAccount =
   | 'equity:opening_balance'
   | 'income:market_return'
   | 'income:cash_interest'
+  | 'income:scheduled_income'
   | 'expense:spending'
   | 'expense:withholding_tax'
   | 'expense:annual_tax';
@@ -45,7 +47,8 @@ export type JournalEntryKind =
   | 'tax'
   | 'wait'
   | 'dividend'
-  | 'interest';
+  | 'interest'
+  | 'income';
 
 export interface LedgerClock {
   date: string;
@@ -145,6 +148,7 @@ function createZeroAssetBalances(): Record<AssetAccount, number> {
     'equity:opening_balance': 0,
     'income:market_return': 0,
     'income:cash_interest': 0,
+    'income:scheduled_income': 0,
     'expense:spending': 0,
     'expense:withholding_tax': 0,
     'expense:annual_tax': 0,
@@ -160,6 +164,7 @@ function createZeroWrapperBalances(): Record<WrapperAccount, number> {
     'equity:opening_balance': 0,
     'income:market_return': 0,
     'income:cash_interest': 0,
+    'income:scheduled_income': 0,
     'expense:spending': 0,
     'expense:withholding_tax': 0,
     'expense:annual_tax': 0,

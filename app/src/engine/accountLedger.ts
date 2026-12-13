@@ -47,6 +47,25 @@ export type {
   WrapperAccount,
 };
 
+function addMonthsIso(startDateIso: string, monthsToAdd: number): string {
+  const [y, m, d] = startDateIso.split('-').map(Number);
+  const totalMonths = y * 12 + (m - 1) + monthsToAdd;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (totalMonths % 12) + 1;
+  const lastDayOfMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const clampedDay = Math.min(d, lastDayOfMonth);
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parts = value.split('-').map(Number);
+  if (parts.length !== 3) return false;
+  return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+    .toISOString()
+    .startsWith(value);
+}
+
 /** Select user-scheduled commands due in the current simulation step. */
 export function generateScheduledCommandsForStep(
   commands: readonly ScheduledExpenseCommand[],
@@ -56,38 +75,77 @@ export function generateScheduledCommandsForStep(
   previousStepDate?: string,
 ): ScheduledExpenseCommand[] {
   const stepKey = granularity === 'daily' ? stepDate : stepDate.slice(0, 7);
-  return commands.flatMap((command) => {
-      if (command.yearsAfterStart !== undefined &&
-        (!Number.isFinite(command.yearsAfterStart) || command.yearsAfterStart < 0)) return [];
-      const eventDate = typeof command.yearsAfterStart === 'number' && simulationStartDate
-        ? new Date(Date.parse(`${simulationStartDate}T00:00:00Z`) + command.yearsAfterStart * 365.2425 * 86_400_000)
-            .toISOString().slice(0, 10)
-        : command.date;
-      if (!eventDate) return [];
-      const dateParts = eventDate.split('-').map(Number);
-      const isValidDate =
-        /^\d{4}-\d{2}-\d{2}$/.test(eventDate) &&
-        dateParts.length === 3 &&
-        new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]))
-          .toISOString()
-          .startsWith(eventDate);
-      if (
-        !isValidDate ||
-        !command.id ||
-        !command.description.trim() ||
-        !Number.isFinite(command.amountNominal) ||
-        command.amountNominal <= 0 ||
-        (typeof command.yearsAfterStart === 'number' && command.yearsAfterStart < 0)
-      ) return [];
-      if (granularity === 'daily') {
-        const due = previousStepDate
-          ? eventDate <= stepDate && eventDate > previousStepDate
-          : eventDate === stepDate;
-        return due ? [{ ...command, date: eventDate, appliedDate: stepDate }] : [];
+  return commands
+    .flatMap((command) => {
+      if (!command.id || !command.description.trim()) return [];
+      const hasValidReal =
+        typeof command.amountReal === 'number' &&
+        Number.isFinite(command.amountReal) &&
+        command.amountReal > 0;
+      const hasValidNominal =
+        typeof command.amountNominal === 'number' &&
+        Number.isFinite(command.amountNominal) &&
+        command.amountNominal > 0;
+      if (!hasValidReal && !hasValidNominal) return [];
+
+      const isDueForDate = (eventDate: string): boolean => {
+        if (!isValidIsoDate(eventDate)) return false;
+        if (granularity === 'daily') {
+          return previousStepDate
+            ? eventDate <= stepDate && eventDate > previousStepDate
+            : eventDate === stepDate;
+        }
+        return eventDate.slice(0, 7) === stepKey;
+      };
+
+      if (command.frequency === 'periodic') {
+        if (!simulationStartDate || !isValidIsoDate(simulationStartDate)) return [];
+        const interval = command.intervalMonths;
+        const startYear = command.startYear;
+        const endYear = command.endYear;
+        if (
+          typeof interval !== 'number' ||
+          !Number.isInteger(interval) ||
+          interval < 1 ||
+          typeof startYear !== 'number' ||
+          !Number.isFinite(startYear) ||
+          startYear < 1 ||
+          typeof endYear !== 'number' ||
+          !Number.isFinite(endYear) ||
+          endYear < startYear
+        ) {
+          return [];
+        }
+
+        const startMonthOffset = Math.round((startYear - 1) * 12) + 1;
+        const endMonthOffset = Math.round(endYear * 12);
+        const due: ScheduledExpenseCommand[] = [];
+        for (let m = startMonthOffset; m <= endMonthOffset; m += interval) {
+          const eventDate = addMonthsIso(simulationStartDate, m);
+          if (isDueForDate(eventDate)) {
+            due.push({ ...command, date: eventDate, appliedDate: stepDate });
+          }
+        }
+        return due;
       }
-      return eventDate.slice(0, 7) === stepKey
-        ? [{ ...command, date: eventDate, appliedDate: stepDate }]
-        : [];
+
+      if (
+        command.yearsAfterStart !== undefined &&
+        (!Number.isFinite(command.yearsAfterStart) || command.yearsAfterStart < 0)
+      ) {
+        return [];
+      }
+      const eventDate =
+        typeof command.yearsAfterStart === 'number' && simulationStartDate
+          ? new Date(
+              Date.parse(`${simulationStartDate}T00:00:00Z`) +
+                command.yearsAfterStart * 365.2425 * 86_400_000,
+            )
+              .toISOString()
+              .slice(0, 10)
+          : command.date;
+      if (!eventDate || !isDueForDate(eventDate)) return [];
+      return [{ ...command, date: eventDate, appliedDate: stepDate }];
     })
     .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 }
@@ -1293,6 +1351,82 @@ export function applyExpenseOnLedger(input: {
     depleted: unfundedNominal > 1,
     withdrawalBreakdown,
   };
+}
+
+/**
+ * Apply a scheduled taxable or non-taxable income event on the DoubleEntryLedger,
+ * inflating today's-dollar amounts by `clock.cpiFactor`, deducting marginal Canadian
+ * tax for taxable income, and depositing net proceeds into Non-Reg cash.
+ */
+export function applyScheduledIncomeOnLedger(input: {
+  ledger: DoubleEntryLedger;
+  command: ScheduledExpenseCommand;
+  params: SimulationParams;
+  clock: LedgerClock;
+}): void {
+  const { ledger, command, params, clock } = input;
+  const grossNominal =
+    command.amountReal !== undefined
+      ? command.amountReal * clock.cpiFactor
+      : (command.amountNominal ?? 0);
+  if (!Number.isFinite(grossNominal) || grossNominal <= 0) return;
+
+  const isTaxable = command.kind === 'taxable_income';
+  let taxNominal = 0;
+  let nextYtdTaxableIncomeReal = ledger.ytdTaxableIncomeReal;
+
+  if (isTaxable) {
+    const grossReal = grossNominal / clock.cpiFactor;
+    const taxBeforeReal = calculateCanadianTax(
+      ledger.ytdTaxableIncomeReal,
+      params.province,
+      params.filingStatus,
+    );
+    const taxAfterReal = calculateCanadianTax(
+      ledger.ytdTaxableIncomeReal + grossReal,
+      params.province,
+      params.filingStatus,
+    );
+    taxNominal = Math.max(0, taxAfterReal - taxBeforeReal) * clock.cpiFactor;
+    nextYtdTaxableIncomeReal = ledger.ytdTaxableIncomeReal + grossReal;
+  }
+
+  const netNominal = Math.max(0, grossNominal - taxNominal);
+  const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+  ledger.postEntry({
+    kind: 'income',
+    clock,
+    assetPostings: [
+      { account: 'asset:undeployed_cash', amount: netNominal },
+      ...(taxNominal > 0
+        ? [{ account: 'expense:withholding_tax' as const, amount: taxNominal }]
+        : []),
+      { account: 'income:scheduled_income', amount: -grossNominal },
+    ],
+    wrapperPostings: [
+      { account: 'wrapper:non_reg', amount: netNominal },
+      ...(taxNominal > 0
+        ? [{ account: 'expense:withholding_tax' as const, amount: taxNominal }]
+        : []),
+      { account: 'income:scheduled_income', amount: -grossNominal },
+    ],
+    nonRegAcb: ledger.nonRegAcb + netNominal,
+    ytdTaxableIncomeReal: nextYtdTaxableIncomeReal,
+    transaction: {
+      type: 'income',
+      amountNominal: netNominal,
+      requestedNominal: grossNominal,
+      reason: command.description,
+      detail: isTaxable
+        ? `Taxable income · Gross ${fmt(grossNominal)} / Tax ${fmt(taxNominal)} / Net ${fmt(netNominal)} deposited to Non-Reg cash`
+        : 'Non-taxable income · Deposited to Non-Reg cash',
+      commandId: command.id,
+      commandSource: 'scheduled',
+      ...(command.date ? { dateOverride: command.date } : {}),
+      ...(command.appliedDate ? { appliedDate: command.appliedDate } : {}),
+    },
+  });
 }
 
 /**

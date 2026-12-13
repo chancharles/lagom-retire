@@ -4,6 +4,7 @@ import {
   applyCommandsInOrder,
   applyExpenseOnLedger,
   applyMarketReturnToLedger,
+  applyScheduledIncomeOnLedger,
   createDoubleEntryLedger,
   createIncomeAccumulator,
   DoubleEntryLedger,
@@ -188,13 +189,44 @@ function applyMonthlyCashflowsAndRebalance(input: {
   let withdrawnNominal = netNeededNominal === 0 ? 0 : recurringResult.fundedNominal;
   let depleted = recurringResult.depleted;
 
+  const scheduledExpensesToRun: ScheduledExpenseCommand[] = [];
+  for (const command of input.scheduledExpenses ?? []) {
+    if (command.kind === 'taxable_income' || command.kind === 'non_taxable_income') {
+      applyScheduledIncomeOnLedger({
+        ledger,
+        command,
+        params,
+        clock,
+      });
+    } else {
+      scheduledExpensesToRun.push(command);
+    }
+  }
+
   const scheduledCommands: ExpenseCommand[] = [
-    ...(input.scheduledExpenses ?? []).map((command) => ({
-      ...command,
+    ...scheduledExpensesToRun.map((command) => ({
+      id: command.id,
+      date: command.date,
+      appliedDate: command.appliedDate,
+      description: command.description,
+      amountNominal:
+        command.amountReal !== undefined
+          ? command.amountReal * cpiFactor
+          : (command.amountNominal ?? 0),
       source: 'scheduled' as const,
     })),
     ...(input.expenseCommand
-      ? [{ ...input.expenseCommand, source: 'scheduled' as const }]
+      ? [{
+          id: input.expenseCommand.id,
+          date: input.expenseCommand.date,
+          appliedDate: input.expenseCommand.appliedDate,
+          description: input.expenseCommand.description,
+          amountNominal:
+            input.expenseCommand.amountReal !== undefined
+              ? input.expenseCommand.amountReal * cpiFactor
+              : (input.expenseCommand.amountNominal ?? 0),
+          source: 'scheduled' as const,
+        }]
       : []),
   ];
   const scheduledResults = applyCommandsInOrder(scheduledCommands, (command) =>

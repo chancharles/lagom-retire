@@ -42,6 +42,8 @@ import type {
   MarketTimingStrategy,
   ProvinceCode,
   RebalanceMode,
+  ScheduledEventFrequency,
+  ScheduledEventKind,
   SimulationGranularity,
   SimulationParams,
   ScheduledExpenseCommand,
@@ -124,17 +126,64 @@ export function Sidebar({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [eventKind, setEventKind] = useState<ScheduledEventKind>('expense');
+  const [eventFrequency, setEventFrequency] = useState<ScheduledEventFrequency>('one_time');
   const [expenseYears, setExpenseYears] = useState('1');
+  const [intervalMonths, setIntervalMonths] = useState('12');
+  const [startYear, setStartYear] = useState('1');
+  const [endYear, setEndYear] = useState(String(params.horizonYears));
   const [expenseDescription, setExpenseDescription] = useState('');
   const [expenseAmount, setExpenseAmount] = useState('');
   const addScheduledExpense = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const amountNominal = Number(expenseAmount);
-    const yearsAfterStart = Number(expenseYears);
+    const amountReal = Number(expenseAmount);
     const description = expenseDescription.trim();
-    if (!Number.isFinite(yearsAfterStart) || yearsAfterStart < 0 || !description || !Number.isFinite(amountNominal) || amountNominal <= 0) return;
+    if (!description || !Number.isFinite(amountReal) || amountReal <= 0) return;
     const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-    onChangeScheduledExpenses([...scheduledExpenses, { id, yearsAfterStart, description, amountNominal }]);
+
+    if (eventFrequency === 'periodic') {
+      const interval = Math.round(Number(intervalMonths));
+      const start = Math.round(Number(startYear));
+      const end = Math.round(Number(endYear));
+      if (
+        !Number.isFinite(interval) ||
+        interval < 1 ||
+        !Number.isFinite(start) ||
+        start < 1 ||
+        !Number.isFinite(end) ||
+        end < start ||
+        end > params.horizonYears
+      ) {
+        return;
+      }
+      onChangeScheduledExpenses([
+        ...scheduledExpenses,
+        {
+          id,
+          kind: eventKind,
+          frequency: 'periodic',
+          intervalMonths: interval,
+          startYear: start,
+          endYear: end,
+          description,
+          amountReal,
+        },
+      ]);
+    } else {
+      const yearsAfterStart = Number(expenseYears);
+      if (!Number.isFinite(yearsAfterStart) || yearsAfterStart < 0) return;
+      onChangeScheduledExpenses([
+        ...scheduledExpenses,
+        {
+          id,
+          kind: eventKind,
+          frequency: 'one_time',
+          yearsAfterStart,
+          description,
+          amountReal,
+        },
+      ]);
+    }
     setExpenseDescription('');
     setExpenseAmount('');
   };
@@ -1292,18 +1341,221 @@ export function Sidebar({
         </div>
       </CollapsibleSection>
       <CollapsibleSection
-        title="Scheduled One-Off Expenses"
+        title="Scheduled Expenses & Income"
         isOpen={openSections.scheduledExpenses}
         onToggle={() => toggleSection('scheduledExpenses')}
       >
-        <p className="text-[11px] text-slate-500">Schedule expenses relative to each simulation&apos;s retirement start. Expenses use the configured withdrawal order and tax-aware funding.</p>
-        <form onSubmit={addScheduledExpense} className="space-y-2">
-          <label className="block text-[11px] text-slate-400 space-y-1"><span>Years after retirement start</span><input type="number" required min="0" step="any" value={expenseYears} onChange={(event) => setExpenseYears(event.target.value)} placeholder="1.5" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200" /></label>
-          <label className="block text-[11px] text-slate-400 space-y-1"><span>Description</span><input type="text" required maxLength={80} value={expenseDescription} onChange={(event) => setExpenseDescription(event.target.value)} placeholder="Gift, renovation, other expense" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600" /></label>
-          <label className="block text-[11px] text-slate-400 space-y-1"><span>Amount at event date (CAD)</span><input type="number" required min="0.01" step="0.01" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} placeholder="0.00" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600" /></label>
-          <button type="submit" className="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25">Add Expense</button>
+        <p className="text-[11px] text-slate-500">
+          Schedule one-time or periodic expenses and income in today&apos;s dollars. Amounts are automatically adjusted for inflation; taxable income deducts Canadian marginal tax.
+        </p>
+        <form onSubmit={addScheduledExpense} className="space-y-2.5">
+          <div className="space-y-1">
+            <span className="block text-[11px] text-slate-400">Type</span>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950 p-1 border border-slate-800 text-[10px]">
+              {(
+                [
+                  { value: 'expense', label: 'Expense' },
+                  { value: 'taxable_income', label: 'Taxable Inc.' },
+                  { value: 'non_taxable_income', label: 'Non-Tax Inc.' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setEventKind(opt.value)}
+                  className={`rounded-md py-1.5 px-1 font-medium transition cursor-pointer ${
+                    eventKind === opt.value
+                      ? opt.value === 'expense'
+                        ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
+                        : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="block text-[11px] text-slate-400">Frequency</span>
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1 border border-slate-800 text-[11px]">
+              {(
+                [
+                  { value: 'one_time', label: 'One Time' },
+                  { value: 'periodic', label: 'Periodic' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setEventFrequency(opt.value)}
+                  className={`rounded-md py-1.5 px-2 font-medium transition cursor-pointer ${
+                    eventFrequency === opt.value
+                      ? 'bg-slate-800 text-slate-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {eventFrequency === 'one_time' ? (
+            <label className="block text-[11px] text-slate-400 space-y-1">
+              <span>Year since retirement start</span>
+              <input
+                type="number"
+                required
+                min="0"
+                max={params.horizonYears}
+                step="any"
+                value={expenseYears}
+                onChange={(event) => setExpenseYears(event.target.value)}
+                placeholder="1.5"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200"
+              />
+            </label>
+          ) : (
+            <div className="space-y-2">
+              <label className="block text-[11px] text-slate-400 space-y-1">
+                <span>Every (months)</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-400">Every</span>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    step="1"
+                    value={intervalMonths}
+                    onChange={(event) => setIntervalMonths(event.target.value)}
+                    className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                  />
+                  <span className="text-xs text-slate-400">month(s)</span>
+                </div>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-[11px] text-slate-400 space-y-1">
+                  <span>Starting Year</span>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={params.horizonYears}
+                    step="1"
+                    value={startYear}
+                    onChange={(event) => setStartYear(event.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                  />
+                </label>
+                <label className="block text-[11px] text-slate-400 space-y-1">
+                  <span>End Year</span>
+                  <input
+                    type="number"
+                    required
+                    min={Math.max(1, Number(startYear) || 1)}
+                    max={params.horizonYears}
+                    step="1"
+                    value={endYear}
+                    onChange={(event) => setEndYear(event.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          <label className="block text-[11px] text-slate-400 space-y-1">
+            <span>Description</span>
+            <input
+              type="text"
+              required
+              maxLength={80}
+              value={expenseDescription}
+              onChange={(event) => setExpenseDescription(event.target.value)}
+              placeholder={
+                eventKind === 'expense'
+                  ? 'Gift, renovation, travel'
+                  : 'Pension, inheritance, rental income'
+              }
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600"
+            />
+          </label>
+          <label className="block text-[11px] text-slate-400 space-y-1">
+            <span>Amount in today&apos;s dollars (CAD)</span>
+            <input
+              type="number"
+              required
+              min="0.01"
+              step="0.01"
+              value={expenseAmount}
+              onChange={(event) => setExpenseAmount(event.target.value)}
+              placeholder="0.00"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600"
+            />
+          </label>
+          <button
+            type="submit"
+            className="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+          >
+            {eventKind === 'expense' ? 'Add Scheduled Expense' : 'Add Scheduled Income'}
+          </button>
         </form>
-        {scheduledExpenses.length > 0 && <ul className="space-y-1.5">{scheduledExpenses.map((command) => <li key={command.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5 text-[11px] text-slate-300"><span>{command.yearsAfterStart !== undefined ? `${command.yearsAfterStart} years` : command.date} · {command.description} · {formatCad(command.amountNominal)}</span><button type="button" aria-label={`Remove ${command.description}`} onClick={() => onChangeScheduledExpenses(scheduledExpenses.filter((item) => item.id !== command.id))} className="shrink-0 text-slate-500 hover:text-rose-300">×</button></li>)}</ul>}
+        {scheduledExpenses.length > 0 && (
+          <ul className="space-y-1.5">
+            {scheduledExpenses.map((command) => {
+              const kindLabel =
+                command.kind === 'taxable_income'
+                  ? 'Taxable Inc.'
+                  : command.kind === 'non_taxable_income'
+                    ? 'Non-Tax Inc.'
+                    : 'Expense';
+              const scheduleLabel =
+                command.frequency === 'periodic'
+                  ? `Every ${command.intervalMonths}mo · Yr ${command.startYear}–${command.endYear}`
+                  : command.yearsAfterStart !== undefined
+                    ? `Yr ${command.yearsAfterStart}`
+                    : (command.date ?? '');
+              const amountLabel =
+                command.amountReal !== undefined
+                  ? `${formatCad(command.amountReal)} today's $`
+                  : formatCad(command.amountNominal ?? 0);
+
+              return (
+                <li
+                  key={command.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5 text-[11px] text-slate-300"
+                >
+                  <span className="min-w-0">
+                    <span
+                      className={`mr-1.5 inline-block rounded px-1 py-0.5 text-[9px] font-semibold uppercase ${
+                        command.kind === 'taxable_income' || command.kind === 'non_taxable_income'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-300'
+                      }`}
+                    >
+                      {kindLabel}
+                    </span>
+                    {scheduleLabel} · {command.description} · {amountLabel}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${command.description}`}
+                    onClick={() =>
+                      onChangeScheduledExpenses(
+                        scheduledExpenses.filter((item) => item.id !== command.id),
+                      )
+                    }
+                    className="shrink-0 text-slate-500 hover:text-rose-300 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </CollapsibleSection>
     </aside>
   );

@@ -102,6 +102,7 @@ export function ReplayView({
     withdrawal: true,
     dividend: true,
     interest: true,
+    income: true,
   });
   const [showScheduledTransactions, setShowScheduledTransactions] = useState(true);
 
@@ -151,6 +152,7 @@ export function ReplayView({
   const withdrawalCount = transactions.filter((t) => t.type === 'withdrawal').length;
   const dividendCount = transactions.filter((t) => t.type === 'dividend').length;
   const interestCount = transactions.filter((t) => t.type === 'interest').length;
+  const incomeCount = transactions.filter((t) => t.type === 'income').length;
   const scheduledTransactionCount = transactions.filter((t) => t.commandSource === 'scheduled').length;
   const filteredTransactions = transactions.filter(
     (t) => visibleTxTypes[t.type] && (showScheduledTransactions || t.commandSource !== 'scheduled'),
@@ -211,7 +213,7 @@ export function ReplayView({
     const scheduledExpensesByYear = new Map<number, { nominal: number; real: number }>();
     const [cohortStartYear, cohortStartMonth] = selectedStartYm.split('-').map(Number);
     for (const tx of transactions) {
-      if (tx.commandSource !== 'scheduled' || tx.requestedNominal === undefined) continue;
+      if (tx.commandSource !== 'scheduled' || tx.type === 'income' || tx.requestedNominal === undefined) continue;
       const appliedDate = tx.appliedDate ?? tx.date;
       const [eventYear, eventMonth] = appliedDate.slice(0, 7).split('-').map(Number);
       const monthOffset = Math.max(1, (eventYear - cohortStartYear) * 12 + eventMonth - cohortStartMonth);
@@ -715,6 +717,20 @@ export function ReplayView({
                   {withdrawalCount} {withdrawalCount === 1 ? 'Withdrawal' : 'Withdrawals'}
                 </button>
               )}
+              {incomeCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => toggleTxType('income')}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium transition cursor-pointer ${
+                    visibleTxTypes.income
+                      ? 'bg-lime-500/15 border-lime-500/30 text-lime-300'
+                      : 'bg-slate-900/50 border-slate-800 text-slate-500 opacity-50 line-through'
+                  }`}
+                >
+                  <Coins className="w-3 h-3" />
+                  {incomeCount} Income
+                </button>
+              )}
               {scheduledTransactionCount > 0 && (
                 <button
                   type="button"
@@ -833,6 +849,7 @@ export function ReplayView({
                     const isWithdrawal = tx.type === 'withdrawal';
                     const isDividend = tx.type === 'dividend';
                     const isInterest = tx.type === 'interest';
+                    const isIncome = tx.type === 'income';
                     const eqVal = realMode ? tx.equitiesReal : tx.equitiesNominal;
                     const cashVal = realMode ? tx.cashReal : tx.cashNominal;
                     const showTooltip = (el: HTMLElement) => {
@@ -878,20 +895,22 @@ export function ReplayView({
                                     ? 'bg-teal-500/15 border-teal-500/40 text-teal-300'
                                     : isInterest
                                       ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                                      : isWithdrawal
-                                    ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
-                                    : isTax
-                                      ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-300'
-                                      : isExpenseSell
-                                        ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
-                                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                      : isIncome
+                                        ? 'bg-lime-500/15 border-lime-500/40 text-lime-300'
+                                        : isWithdrawal
+                                      ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                                      : isTax
+                                        ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-300'
+                                        : isExpenseSell
+                                          ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                                          : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
                             }`}
                           >
                             {isBuy ? (
                               <ArrowDownLeft className="w-3 h-3" />
                             ) : isWait ? (
                               <Clock className="w-3 h-3" />
-                            ) : isDividend || isInterest ? (
+                            ) : isDividend || isInterest || isIncome ? (
                               <Coins className="w-3 h-3" />
                             ) : isWithdrawal ? (
                               <Wallet className="w-3 h-3" />
@@ -908,13 +927,15 @@ export function ReplayView({
                                   ? 'Dividend'
                                   : isInterest
                                     ? 'Interest'
-                                    : isWithdrawal
-                                  ? 'Withdraw'
-                                  : isTax
-                                    ? 'Tax'
-                                    : isExpenseSell
-                                      ? 'Exp Sell'
-                                      : 'Sell'}
+                                    : isIncome
+                                      ? 'Income'
+                                      : isWithdrawal
+                                    ? 'Withdraw'
+                                    : isTax
+                                      ? 'Tax'
+                                      : isExpenseSell
+                                        ? 'Exp Sell'
+                                        : 'Sell'}
                           </span>
                         </td>
                         <td className="py-2 px-3 align-top font-medium text-slate-200 whitespace-nowrap">
@@ -937,8 +958,14 @@ export function ReplayView({
                           <div className="flex flex-wrap items-center gap-1.5 font-medium">
                             <span>{tx.reason}</span>
                             {tx.commandSource === 'scheduled' && (
-                              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-300">
-                                Ad-hoc Expense
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[9px] uppercase tracking-wide ${
+                                  isIncome
+                                    ? 'border-lime-500/30 bg-lime-500/10 text-lime-300'
+                                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                                }`}
+                              >
+                                {isIncome ? 'Scheduled Income' : 'Ad-hoc Expense'}
                               </span>
                             )}
                           </div>
