@@ -4,6 +4,8 @@ export {
   getGauntletCohortSlots,
   runHistoricalGauntlet,
   simulateCohort,
+  sliceCohortToYears,
+  sliceGauntletSummaryToYears,
 } from './cohortSimulator';
 export type {
   GauntletCohortSlot,

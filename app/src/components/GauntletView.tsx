@@ -16,7 +16,10 @@ import {
   TrendingDown,
   Trophy,
 } from 'lucide-react';
-import type { GauntletCohortSlot } from '../engine/simulator';
+import {
+  sliceGauntletSummaryToYears,
+  type GauntletCohortSlot,
+} from '../engine/simulator';
 import type {
   CohortResult,
   GauntletSummary,
@@ -65,7 +68,35 @@ export function GauntletView({
   selectedStartYm,
   onSelectCohort,
 }: GauntletViewProps) {
-  const [heatmapMilestone, setHeatmapMilestone] = useState<'end' | '10y' | '5y'>('end');
+  const [selectedRunwayYears, setSelectedRunwayYears] = useState<number | null>(null);
+  const runwayPresets = useMemo(
+    () => [...[5, 10, 20].filter((y) => y < horizonYears), horizonYears],
+    [horizonYears],
+  );
+  const effectiveHorizonYears =
+    selectedRunwayYears !== null && selectedRunwayYears < horizonYears
+      ? selectedRunwayYears
+      : horizonYears;
+
+  const activeSummary = useMemo(
+    () =>
+      effectiveHorizonYears === horizonYears
+        ? summary
+        : sliceGauntletSummaryToYears(
+            summary,
+            effectiveHorizonYears,
+            includePartialHorizon,
+            tightThresholdPct,
+          ),
+    [
+      summary,
+      effectiveHorizonYears,
+      horizonYears,
+      includePartialHorizon,
+      tightThresholdPct,
+    ],
+  );
+
   const endingValue = (c: CohortResult) =>
     realMode ? c.endingTotalReal : c.endingTotalNominal;
   const milestone5Yr = (c: CohortResult) =>
@@ -74,32 +105,27 @@ export function GauntletView({
     realMode ? c.wealthAt10YrReal : c.wealthAt10YrNominal;
   const formatMilestone = (val: number | null | undefined) =>
     val === null || val === undefined ? '—' : formatCad(val, true);
-  const tileDisplayValue = (c: CohortResult) => {
-    if (heatmapMilestone === '10y') return formatMilestone(milestone10Yr(c));
-    if (heatmapMilestone === '5y') return formatMilestone(milestone5Yr(c));
-    return c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`;
-  };
   const minValue = (c: CohortResult) =>
     realMode ? c.minTotalReal : c.minTotalNominal;
 
   const medianEnding = realMode
-    ? summary.medianEndingReal
-    : summary.medianEndingNominal;
+    ? activeSummary.medianEndingReal
+    : activeSummary.medianEndingNominal;
   const median5Yr = realMode
-    ? summary.medianWealthAt5YrReal
-    : summary.medianWealthAt5YrNominal;
+    ? activeSummary.medianWealthAt5YrReal
+    : activeSummary.medianWealthAt5YrNominal;
   const median10Yr = realMode
-    ? summary.medianWealthAt10YrReal
-    : summary.medianWealthAt10YrNominal;
+    ? activeSummary.medianWealthAt10YrReal
+    : activeSummary.medianWealthAt10YrNominal;
   const p10Ending = realMode
-    ? summary.p10EndingReal
-    : summary.p10EndingNominal;
+    ? activeSummary.p10EndingReal
+    : activeSummary.p10EndingNominal;
   const worstEnding = realMode
-    ? summary.worstEndingReal
-    : summary.worstEndingNominal;
+    ? activeSummary.worstEndingReal
+    : activeSummary.worstEndingNominal;
 
   const scatterData = useMemo(() => {
-    return summary.completeCohorts.map((c) => ({
+    return activeSummary.completeCohorts.map((c) => ({
       startYear: c.startYear,
       startYm: c.startYm,
       earlyDrawdownPct: Number((Math.abs(c.maxSp500DrawdownY1to10) * 100).toFixed(1)),
@@ -107,7 +133,7 @@ export function GauntletView({
       survived: c.survived,
       depletionYear: c.depletionYear,
     }));
-  }, [summary.completeCohorts, realMode]);
+  }, [activeSummary.completeCohorts, realMode]);
 
   const survivedPoints = scatterData.filter((d) => d.survived);
   const failedPoints = scatterData.filter((d) => !d.survived);
@@ -116,7 +142,7 @@ export function GauntletView({
     let survivedComfortable = 0;
     let tight = 0;
     let depleted = 0;
-    for (const c of summary.completeCohorts) {
+    for (const c of activeSummary.completeCohorts) {
       if (!c.survived) {
         depleted += 1;
       } else if (c.minTotalReal < c.startingTotalCad * tightThresholdPct) {
@@ -129,14 +155,14 @@ export function GauntletView({
       survivedComfortable,
       tight,
       depleted,
-      total: summary.completeCohorts.length,
+      total: activeSummary.completeCohorts.length,
     };
-  }, [summary.completeCohorts, tightThresholdPct]);
+  }, [activeSummary.completeCohorts, tightThresholdPct]);
 
   const { bestCohort, worstCohort } = useMemo(() => {
     let best: CohortResult | null = null;
     let worst: CohortResult | null = null;
-    for (const c of summary.completeCohorts) {
+    for (const c of activeSummary.completeCohorts) {
       const val = realMode ? c.endingTotalReal : c.endingTotalNominal;
       if (
         !best ||
@@ -162,29 +188,31 @@ export function GauntletView({
       }
     }
     return { bestCohort: best, worstCohort: worst };
-  }, [summary.completeCohorts, realMode]);
+  }, [activeSummary.completeCohorts, realMode]);
 
   const bestStartYm = bestCohort?.startYm ?? null;
   const worstStartYm = worstCohort?.startYm ?? null;
-  const hasCompleteCohorts = summary.totalCompleteCount > 0;
+  const hasCompleteCohorts = activeSummary.totalCompleteCount > 0;
 
   const cohortByYm = useMemo(() => {
     const map = new Map<string, CohortResult>();
-    for (const c of summary.completeCohorts) {
+    for (const c of activeSummary.completeCohorts) {
       map.set(c.startYm, c);
     }
-    for (const c of summary.partialCohorts) {
+    for (const c of activeSummary.partialCohorts) {
       map.set(c.startYm, c);
     }
     return map;
-  }, [summary.completeCohorts, summary.partialCohorts]);
+  }, [activeSummary.completeCohorts, activeSummary.partialCohorts]);
 
   const { completeSlots, partialSlots } = useMemo(() => {
     if (cohortSlots) {
+      const targetMonths = Math.max(12, Math.round(effectiveHorizonYears * 12));
       const complete: GauntletCohortSlot[] = [];
       const partial: GauntletCohortSlot[] = [];
       for (const slot of cohortSlots) {
-        if (slot.isPartial && !includePartialHorizon) {
+        const isPartialForView = slot.availableMonths < targetMonths;
+        if (isPartialForView && !includePartialHorizon) {
           partial.push(slot);
         } else {
           complete.push(slot);
@@ -193,24 +221,27 @@ export function GauntletView({
       return { completeSlots: complete, partialSlots: partial };
     }
     return {
-      completeSlots: summary.completeCohorts.map((c, idx) => ({
+      completeSlots: activeSummary.completeCohorts.map((c, idx) => ({
         seriesIndex: idx,
         startYm: c.startYm,
         startYear: c.startYear,
         isPartial: c.isPartial,
+        availableMonths: Math.round(c.yearsSimulated * 12),
       })),
-      partialSlots: summary.partialCohorts.map((c, idx) => ({
+      partialSlots: activeSummary.partialCohorts.map((c, idx) => ({
         seriesIndex: idx,
         startYm: c.startYm,
         startYear: c.startYear,
         isPartial: c.isPartial,
+        availableMonths: Math.round(c.yearsSimulated * 12),
       })),
     };
   }, [
     cohortSlots,
+    effectiveHorizonYears,
     includePartialHorizon,
-    summary.completeCohorts,
-    summary.partialCohorts,
+    activeSummary.completeCohorts,
+    activeSummary.partialCohorts,
   ]);
 
   const getTileColor = (c: CohortResult) => {
@@ -225,23 +256,58 @@ export function GauntletView({
 
   return (
     <div className="space-y-6">
+      {/* Runway View Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/80 border border-slate-800 rounded-2xl px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-semibold text-slate-300">Runway:</span>
+          <div
+            className="inline-flex flex-wrap rounded-xl bg-slate-950 border border-slate-800 p-1 gap-1"
+            role="group"
+            aria-label="Runway view horizon"
+          >
+            {runwayPresets.map((yr) => {
+              const isActive = effectiveHorizonYears === yr;
+              return (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => setSelectedRunwayYears(yr === horizonYears ? null : yr)}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    isActive
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {yr} years
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <span className="text-[11px] text-slate-400">
+          {effectiveHorizonYears < horizonYears
+            ? `Evaluating at Year ${effectiveHorizonYears} of your ${horizonYears}-year plan (click any era for full ${horizonYears}y replay)`
+            : `Full ${horizonYears}-year plan runway`}
+        </span>
+      </div>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
           icon={<ShieldCheck className="w-5 h-5 text-emerald-400" />}
-          label={`${horizonYears}-Yr Survival Rate`}
-          value={hasCompleteCohorts ? formatPct(summary.survivalRate, 1) : '—'}
+          label={`${effectiveHorizonYears}-Yr Survival Rate`}
+          value={hasCompleteCohorts ? formatPct(activeSummary.survivalRate, 1) : '—'}
           subtext={
             hasCompleteCohorts
-              ? `${summary.survivalCount} of ${summary.totalCompleteCount} ${includePartialHorizon ? 'eras incl. partial' : 'complete eras'} (1928–${1928 + summary.totalCompleteCount - 1})`
+              ? `${activeSummary.survivalCount} of ${activeSummary.totalCompleteCount} ${includePartialHorizon ? 'eras incl. partial' : 'complete eras'} (1928–${1928 + activeSummary.totalCompleteCount - 1})`
               : 'Calculating historical eras...'
           }
           accent={
             !hasCompleteCohorts
               ? 'emerald'
-              : summary.survivalRate >= 0.9
+              : activeSummary.survivalRate >= 0.9
                 ? 'emerald'
-                : summary.survivalRate >= 0.75
+                : activeSummary.survivalRate >= 0.75
                   ? 'amber'
                   : 'rose'
           }
@@ -252,8 +318,10 @@ export function GauntletView({
           value={hasCompleteCohorts ? formatCad(medianEnding, true) : '—'}
           subtext={
             hasCompleteCohorts
-              ? `5y: ${formatMilestone(median5Yr)} · 10y: ${formatMilestone(median10Yr)} (${horizonYears}y horizon)`
-              : `After ${horizonYears} yrs of inflation-adjusted spending`
+              ? effectiveHorizonYears > 5
+                ? `5y: ${formatMilestone(median5Yr)} · 10y: ${formatMilestone(median10Yr)} (${effectiveHorizonYears}y runway)`
+                : `After ${effectiveHorizonYears} yrs of inflation-adjusted spending`
+              : `After ${effectiveHorizonYears} yrs of inflation-adjusted spending`
           }
           accent="sky"
         />
@@ -270,18 +338,18 @@ export function GauntletView({
           value={
             !hasCompleteCohorts
               ? '—'
-              : summary.worstDepletionYear !== null
-                ? `Depleted Yr ${summary.worstDepletionYear}`
+              : activeSummary.worstDepletionYear !== null
+                ? `Depleted Yr ${activeSummary.worstDepletionYear}`
                 : formatCad(worstEnding, true)
           }
           subtext={
             !hasCompleteCohorts
               ? 'Calculating historical eras...'
-              : summary.worstDepletionYear !== null
-                ? `Earliest depletion across all ${summary.totalCompleteCount} eras`
+              : activeSummary.worstDepletionYear !== null
+                ? `Earliest depletion across all ${activeSummary.totalCompleteCount} eras`
                 : 'All historical eras survived!'
           }
-          accent={summary.worstDepletionYear !== null ? 'rose' : 'emerald'}
+          accent={activeSummary.worstDepletionYear !== null ? 'rose' : 'emerald'}
         />
       </div>
 
@@ -290,7 +358,7 @@ export function GauntletView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-slate-100">
-              Historical Start-Year Heatmap ({includePartialHorizon ? `${horizonYears}-Year Horizon, incl. Partial Eras` : `${horizonYears}-Year Complete Eras`})
+              Historical Start-Year Heatmap ({includePartialHorizon ? `${effectiveHorizonYears}-Year Runway, incl. Partial Eras` : `${effectiveHorizonYears}-Year Complete Eras`})
             </h3>
             <p className="text-xs text-slate-400">
               Each cohort buys at January month-end (<code>YYYY-01</code>), with the first monthly return in February. Click any start year to inspect its full replay.
@@ -316,32 +384,6 @@ export function GauntletView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <div
-                className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]"
-                role="group"
-                aria-label="Heatmap wealth milestone"
-              >
-                {(
-                  [
-                    { key: 'end', label: 'End' },
-                    { key: '10y', label: '10y' },
-                    { key: '5y', label: '5y' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setHeatmapMilestone(opt.key)}
-                    className={`px-2 py-0.5 rounded-md font-medium transition cursor-pointer ${
-                      heatmapMilestone === opt.key
-                        ? 'bg-sky-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/15 border border-violet-400/60 px-2.5 py-0.5 text-violet-200">
                 <span className="w-2 h-2 rounded-full bg-violet-400" />
                 Market Crash Year
@@ -468,7 +510,7 @@ export function GauntletView({
                     ends {c.endYm.slice(0, 4)}
                   </div>
                   <div className="text-[10px] opacity-85 truncate">
-                    {tileDisplayValue(c)}
+                    {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
                   </div>
                   {isTight && tightLabel && (
                     <div className="text-[9px] font-medium text-amber-300 leading-tight truncate">
@@ -499,12 +541,12 @@ export function GauntletView({
         {partialSlots.length > 0 && (
           <div className="pt-3 border-t border-slate-800/80 space-y-2">
             <div className="text-xs font-medium text-slate-400">
-              Partial-Horizon Stress Tests (&lt;{horizonYears} yrs available through 2026-11)
+              Partial-Horizon Stress Tests (&lt;{effectiveHorizonYears} yrs available through 2026-11)
               {' · '}
               Partial Survival Rate:{' '}
               <strong className="text-slate-200">
-                {summary.partialCohorts.length > 0
-                  ? `${summary.partialCohorts.filter((c) => c.survived).length} of ${summary.partialCohorts.length} (${formatPct(summary.partialCohorts.filter((c) => c.survived).length / summary.partialCohorts.length, 1)})`
+                {activeSummary.partialCohorts.length > 0
+                  ? `${activeSummary.partialCohorts.filter((c) => c.survived).length} of ${activeSummary.partialCohorts.length} (${formatPct(activeSummary.partialCohorts.filter((c) => c.survived).length / activeSummary.partialCohorts.length, 1)})`
                   : 'Calculating...'}
               </strong>
             </div>
@@ -570,7 +612,7 @@ export function GauntletView({
                       <div className="font-semibold">{c.startYear}</div>
                       <div className="text-[9px] opacity-60 leading-tight">ends {c.endYm.slice(0, 4)}</div>
                       <div className="text-[10px] opacity-85 truncate">
-                        {tileDisplayValue(c)}
+                        {c.survived ? formatCad(endingValue(c), true) : `Yr ${c.depletionYear}`}
                       </div>
                       {crash && (
                         <div className="text-[9px] font-semibold text-violet-300 leading-tight truncate">

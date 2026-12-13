@@ -1546,6 +1546,7 @@ export interface GauntletCohortSlot {
   startYm: string;
   startYear: number;
   isPartial: boolean;
+  availableMonths: number;
 }
 
 export function getGauntletCohortSlots(
@@ -1568,6 +1569,7 @@ export function getGauntletCohortSlots(
       startYm: pt.ym,
       startYear: pt.year,
       isPartial: availableMonths < targetMonths,
+      availableMonths,
     });
   }
 
@@ -1634,6 +1636,128 @@ export function buildGauntletSummary(
     medianWealthAt10YrNominal: medianNullable(completeCohorts.map((c) => c.wealthAt10YrNominal)),
     worstDepletionYear: failedYears.length > 0 ? Math.min(...failedYears) : null,
   };
+}
+
+export function sliceCohortToYears(
+  cohort: CohortResult,
+  viewYears: number,
+  tightThresholdPct: number,
+): CohortResult {
+  if (cohort.snapshots.length === 0) return cohort;
+
+  const targetMonths = Math.max(12, Math.round(viewYears * 12));
+  const slicedSnaps = cohort.snapshots.filter((s) => s.monthIndex <= targetMonths);
+  if (slicedSnaps.length === 0) return cohort;
+
+  const lastSnap = slicedSnaps[slicedSnaps.length - 1];
+  const simMonths = lastSnap.monthIndex;
+  const isPartial = simMonths < targetMonths;
+
+  let survived = true;
+  let depletionYear: number | null = null;
+  let minTotalNominal = slicedSnaps[0].totalNominal;
+  let minTotalReal = slicedSnaps[0].totalReal;
+  let tightMonths = 0;
+  let maxRealPortfolioDrawdown = 0;
+  let maxSp500DrawdownY1to5 = 0;
+  let maxSp500DrawdownY1to10 = 0;
+  let currentUnderwater = 0;
+  let longestUnderwaterMonths = 0;
+  let totalWithdrawnReal = 0;
+  const tightThreshold = cohort.startingTotalCad * tightThresholdPct;
+
+  for (let i = 1; i < slicedSnaps.length; i += 1) {
+    const snap = slicedSnaps[i];
+    totalWithdrawnReal += snap.withdrawalReal;
+
+    if (snap.totalNominal < minTotalNominal) {
+      minTotalNominal = snap.totalNominal;
+    }
+    if (snap.totalReal < minTotalReal) {
+      minTotalReal = snap.totalReal;
+    }
+
+    const snapDepleted =
+      snap.fundingSource === 'depleted' ||
+      (cohort.depletionYear !== null && snap.yearNumber >= cohort.depletionYear && snap.totalNominal <= 1);
+
+    if (survived && !snapDepleted && snap.totalReal < tightThreshold) {
+      tightMonths += 1;
+    }
+    if (snap.portfolioRealDrawdown < maxRealPortfolioDrawdown) {
+      maxRealPortfolioDrawdown = snap.portfolioRealDrawdown;
+    }
+    if (snap.monthIndex <= 60 && snap.sp500Drawdown < maxSp500DrawdownY1to5) {
+      maxSp500DrawdownY1to5 = snap.sp500Drawdown;
+    }
+    if (snap.monthIndex <= 120 && snap.sp500Drawdown < maxSp500DrawdownY1to10) {
+      maxSp500DrawdownY1to10 = snap.sp500Drawdown;
+    }
+    if (snap.portfolioRealDrawdown < -0.001) {
+      currentUnderwater += 1;
+      if (currentUnderwater > longestUnderwaterMonths) {
+        longestUnderwaterMonths = currentUnderwater;
+      }
+    } else {
+      currentUnderwater = 0;
+    }
+
+    if (snapDepleted && survived) {
+      survived = false;
+      depletionYear = snap.yearNumber;
+    }
+  }
+
+  const w5 = extractMilestoneWealth(slicedSnaps, depletionYear, 5);
+  const w10 = extractMilestoneWealth(slicedSnaps, depletionYear, 10);
+
+  return {
+    ...cohort,
+    endYm: lastSnap.ym,
+    yearsSimulated: Number((simMonths / 12).toFixed(1)),
+    isPartial,
+    survived,
+    depletionYear,
+    endingTotalNominal: lastSnap.totalNominal,
+    endingTotalReal: lastSnap.totalReal,
+    wealthAt5YrReal: w5.real,
+    wealthAt5YrNominal: w5.nominal,
+    wealthAt10YrReal: w10.real,
+    wealthAt10YrNominal: w10.nominal,
+    minTotalNominal,
+    minTotalReal,
+    tightMonths: Number(tightMonths.toFixed(2)),
+    maxRealPortfolioDrawdown,
+    maxSp500DrawdownY1to5,
+    maxSp500DrawdownY1to10,
+    longestUnderwaterMonths,
+    totalWithdrawnReal,
+    snapshots: slicedSnaps,
+  };
+}
+
+export function sliceGauntletSummaryToYears(
+  summary: GauntletSummary,
+  viewYears: number,
+  includePartialHorizon: boolean,
+  tightThresholdPct: number,
+): GauntletSummary {
+  const allCohorts = [...summary.completeCohorts, ...summary.partialCohorts].sort(
+    (a, b) => a.startYear - b.startYear,
+  );
+  const completeCohorts: CohortResult[] = [];
+  const partialCohorts: CohortResult[] = [];
+
+  for (const cohort of allCohorts) {
+    const sliced = sliceCohortToYears(cohort, viewYears, tightThresholdPct);
+    if (sliced.isPartial && !includePartialHorizon) {
+      partialCohorts.push(sliced);
+    } else {
+      completeCohorts.push(sliced);
+    }
+  }
+
+  return buildGauntletSummary(completeCohorts, partialCohorts);
 }
 
 export function runHistoricalGauntlet(

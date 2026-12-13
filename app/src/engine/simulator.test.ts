@@ -29,6 +29,8 @@ import {
   isCashStartStrategy,
   runHistoricalGauntlet,
   simulateCohort,
+  sliceCohortToYears,
+  sliceGauntletSummaryToYears,
   sortSurvivingResults,
 } from './simulator';
 import type {
@@ -1175,6 +1177,44 @@ describe('S&P 500 Simulation Engine', () => {
     expect(shortCohort.wealthAt5YrNominal).toBeNull();
     expect(shortCohort.wealthAt10YrReal).toBeNull();
     expect(shortCohort.wealthAt10YrNominal).toBeNull();
+  });
+
+  it('sliceCohortToYears matches simulateCohort at 10 years for survival, ending wealth, and tight months', () => {
+    const idx1973 = findIndexByYm(series, '1973-01');
+    const full40 = simulateCohort(series, idx1973, {
+      ...TEST_PARAMS,
+      horizonYears: 40,
+    });
+    const direct10 = simulateCohort(series, idx1973, {
+      ...TEST_PARAMS,
+      horizonYears: 10,
+    });
+    const sliced10 = sliceCohortToYears(full40, 10, TEST_PARAMS.tightThresholdPct);
+
+    expect(sliced10.survived).toBe(direct10.survived);
+    expect(sliced10.depletionYear).toBe(direct10.depletionYear);
+    expect(sliced10.endingTotalReal).toBeCloseTo(direct10.endingTotalReal, 2);
+    expect(sliced10.endingTotalNominal).toBeCloseTo(direct10.endingTotalNominal, 2);
+    expect(sliced10.minTotalReal).toBeCloseTo(direct10.minTotalReal, 2);
+    expect(sliced10.tightMonths).toBe(direct10.tightMonths);
+    expect(sliced10.isPartial).toBe(false);
+  });
+
+  it('sliceGauntletSummaryToYears promotes partial 40y cohorts to complete 10y cohorts and updates counts', () => {
+    const fullGauntlet = runHistoricalGauntlet(series, {
+      ...TEST_PARAMS,
+      horizonYears: 40,
+      includePartialHorizon: false,
+    });
+    const sliced10 = sliceGauntletSummaryToYears(
+      fullGauntlet,
+      10,
+      false,
+      TEST_PARAMS.tightThresholdPct,
+    );
+
+    expect(sliced10.totalCompleteCount).toBeGreaterThan(fullGauntlet.totalCompleteCount);
+    expect(sliced10.partialCohorts.length).toBeLessThan(fullGauntlet.partialCohorts.length);
   });
 
   it('supports blending S&P 500 with NASDAQ, nasdaqDividendYield, and athTriggerIndex', () => {

@@ -67,6 +67,7 @@ function makeSlots(count: number): GauntletCohortSlot[] {
     startYm: `${1928 + idx}-01`,
     startYear: 1928 + idx,
     isPartial: false,
+    availableMonths: 360,
   }));
 }
 
