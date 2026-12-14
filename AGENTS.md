@@ -1,0 +1,169 @@
+# AGENTS.md
+
+Guide for contributors and coding agents working on **The Lagom Retirement Planner** (`lagom-retire`), a client-side Canadian retirement simulator backtested on historical S&P 500 (`^GSPC`) and NASDAQ (`^IXIC`) datasets.
+
+---
+
+## 1. Overview & Commands
+
+- **Stack:** React 19, TypeScript 5.7, Vite 6 (`root: app`), Tailwind CSS 4, Recharts 2, Vitest 3.
+- **Build & Hosting:** `vite.config.ts` sets `root: 'app'`, `base: './'`, serves/bundles `data/*.json` into `docs/data/`, and outputs production bundles to `docs/` for GitHub Pages.
+- **Core Commands** (run from repo root):
+  - `npm run dev` — Start Vite dev server on port 5173.
+  - `npm run typecheck` — Run `tsc --noEmit`.
+  - `npm test` — Run all Vitest unit and golden-master tests (`vitest run`).
+  - `npm run build` — Build production bundle + module workers into `docs/`.
+  - `npm run eval` — Run `scripts/eval.mjs` model evaluation script.
+
+---
+
+## 2. Repository Structure
+
+```text
+lagom-retire/
+├── AGENTS.md                       # This file
+├── README.md                       # User-facing overview
+├── package.json                    # Scripts and dependencies
+├── simulation.config.json          # Default parameters & Canadian tax brackets
+├── tsconfig.json                   # TypeScript config
+├── vite.config.ts                  # Vite config (root: app, outDir: docs)
+├── data/
+│   ├── sp500.json                  # Historical ^GSPC daily & monthly data
+│   └── nasdaq.json                 # Historical ^IXIC daily & monthly data
+├── docs/                           # Production build output (GitHub Pages)
+├── scenarios/                      # Scenario JSON fixtures
+├── scripts/                        # Model evaluation scripts (eval.mjs, evaluate-model.ts)
+└── app/src/
+    ├── App.tsx                     # Top-level state, data loading, tab switching
+    ├── main.tsx                    # React entry point
+    ├── index.css                   # Tailwind CSS entry
+    ├── components/
+    │   ├── Sidebar.tsx             # Parameter sliders, JSON import/export, Scheduled Expenses & Income
+    │   ├── GauntletView.tsx        # Runway View bar, KPI cards, Start-Year Heatmap, drawdown scatter
+    │   ├── ReplayView.tsx          # Era deep-dive chart, stat strip, Buy & Sell Transactions table
+    │   ├── StrategyOptimizerModal.tsx # Grid search across deployment & market-timing combinations
+    │   ├── StrategyGuideModal.tsx  # Interactive strategy documentation modal
+    │   └── RangeSlider.tsx         # Reusable slider input
+    ├── engine/
+    │   ├── types.ts                # Core domain & simulation interfaces
+    │   ├── config.ts               # Loads defaults & bounds from simulation.config.json
+    │   ├── sp500.ts                # Dataset resampling, daily/monthly builders, NASDAQ lookup
+    │   ├── canadianTax.ts          # Federal/provincial tax brackets, gross-up solver, cap gains
+    │   ├── doubleEntryLedger.ts    # Balanced asset/wrapper double-entry ledger & projectTransactions
+    │   ├── accountLedger.ts        # Command executors, scheduled command expansion, tax & income
+    │   ├── strategyCommands.ts     # Deployment & market-timing command generators
+    │   ├── strategyDocs.ts         # Strategy metadata and descriptions
+    │   ├── cohortSimulator.ts      # Single-cohort (daily/monthly), gauntlet, and snapshot slicing
+    │   ├── strategyOptimizer.ts    # Grid search entry builder & single/all-years evaluators
+    │   ├── simulator.ts            # Public barrel re-exporting engine APIs
+    │   ├── modelJson.ts            # JSON model serialization/parsing
+    │   ├── *.test.ts               # Engine unit & golden-master tests
+    │   └── __snapshots__/
+    │       └── ledgerGolden.test.ts.snap # Golden snapshot (commit to git)
+    ├── utils/
+    │   ├── format.ts               # CAD currency & percentage formatting
+    │   ├── storage.ts              # localStorage persistence & validation
+    │   ├── useDebouncedValue.ts    # Debounce hook for parameter sliders
+    │   ├── useIncrementalGauntlet.ts # Worker-backed incremental gauntlet state hook
+    │   ├── gauntletWorkerPool.ts   # Race-safe Web Worker pool for Historical Gauntlet
+    │   ├── gauntletWorkerPool.test.ts
+    │   ├── optimizerWorkerPool.ts  # Race-safe Web Worker pool for Strategy Optimizer
+    │   ├── optimizerWorkerPool.test.ts
+    │   ├── transactionJump.ts      # Closest-month matcher for chart-to-table jump
+    │   └── transactionJump.test.ts
+    └── workers/
+        ├── gauntlet.worker.ts      # Module worker running simulateCohort batches
+        └── optimizer.worker.ts     # Module worker running evaluateGridEntry batches
+```
+
+---
+
+## 3. Architecture & Key Decisions
+
+### Double-Entry Ledger as Single Source of Truth
+- **Strict Balance Invariant:** Account balances (`asset:*` and `wrapper:*`, including `equities`, `undeployedCash`, `cashReserve`, `non_reg`, `tfsa`, and `rrsp`) **must ONLY be modified via a balanced journal transaction generated by a strategy/engine command** through `DoubleEntryLedger.postEntry`. Direct mutation or side-channel modification of account balances outside a posted ledger transaction is strictly forbidden.
+- `DoubleEntryLedger` (`app/src/engine/doubleEntryLedger.ts`) maintains two balanced books on every journal entry:
+  - **Asset book** (`asset:equities`, `asset:undeployed_cash`, `asset:cash_reserve`, `equity:opening_balance`, `income:*`, `expense:*`)
+  - **Wrapper book** (`wrapper:non_reg`, `wrapper:tfsa`, `wrapper:rrsp`, `wrapper:cash_reserve`, `equity:opening_balance`, `income:*`, `expense:*`)
+- `assertBalancedPostings` enforces that both books sum to `0` on every posted entry.
+- The **Buy, Sell & Ad-Hoc Expense Transactions** table in `ReplayView.tsx` is derived purely from `projectTransactions(ledger.journal)` rather than a separate side-channel log.
+
+### Parallel Web Worker Pools & Race-Condition Protection
+- Both **Historical Gauntlet** (`gauntletWorkerPool.ts` + `gauntlet.worker.ts`) and **Strategy Optimizer** (`optimizerWorkerPool.ts` + `optimizer.worker.ts`) offload cohort simulation off the main thread across up to `min(4, navigator.hardwareConcurrency)` workers.
+- **One-time dataset init:** `series`, `dailySeries`, `nasdaqSeries`, and `nasdaqDailySeries` are sent once via `initDatasets()` when datasets load/change; each worker builds its own `nasdaqLookup` in memory. Subsequent runs only serialize lightweight `params`, `slots`/`entries`, and `scheduledExpenses`.
+- **Monotonic `activeRunId` guard:** Calling `run()` or `cancel()` increments `activeRunId`. Any in-flight worker response with `msg.runId !== activeRunId` (or after `cancel()`/`dispose()`) is dropped before touching callbacks/state, while still marking the worker idle and dispatching the next batch for any current run.
+- **Lifecycle & fallback:** `dispose()` terminates all workers on unmount (preventing leaks under React StrictMode). When `typeof Worker === 'undefined'` (e.g., SSR/Node tests), both `useIncrementalGauntlet` and `StrategyOptimizerModal` fall back to chunked `window.setTimeout(..., 0)` execution.
+
+### Non-Blocking Historical Heatmap
+- `useIncrementalGauntlet` streams completed cohorts in batches instead of blocking or dimming the entire Gauntlet tab.
+- Pending/queued years render a non-blocking `Loader2` spinner (`pointer-events-none` on the spinner overlay only) while keeping every year `<button>` clickable so users can jump straight to Era Replay without waiting.
+- Page-wide `"Updating simulation..."` dimming in `App.tsx` is scoped to `activeTab === 'replay'` only.
+
+### Runway View & 5-Year / 10-Year Milestones
+- **Option A design:** `Runway (Years)` (`params.horizonYears`) stays in the Sidebar as the single source of truth for the full retirement plan (Era Replay, Strategy Optimizer, Scheduled Expenses & Income).
+- Above the Gauntlet KPI cards, `GauntletView.tsx` provides a dedicated **Runway** toolbar (`5 years | 10 years | 20 years | {horizonYears} years`, filtered dynamically to presets `< horizonYears` plus `horizonYears`).
+- Switching the Runway View calls `sliceCohortToYears` / `sliceGauntletSummaryToYears` on already-computed cohort snapshots in `0ms` without re-running workers, updating Survival Rate, Tight Years, tile colors, Complete vs. Partial eras, Best/Worst badges, KPI cards, and the drawdown scatter plot together.
+- `CohortResult`, `GauntletSummary`, and `YearStrategyResult` also expose `wealthAt5YrReal`/`Nominal` and `wealthAt10YrReal`/`Nominal` (and medians), shown in Gauntlet KPI/tooltips, Replay's Ending Wealth pill, and Optimizer result cells.
+
+### Scheduled Expenses & Income (`ScheduledExpenseCommand`)
+- Configured in `Sidebar.tsx` under **Scheduled Expenses & Income** and validated in `storage.ts`.
+- Supports 3 kinds: `'expense'`, `'taxable_income'`, and `'non_taxable_income'`.
+- Supports 2 frequencies: `'one_time'` (`yearsAfterStart`) and `'periodic'` (`intervalMonths`, `startYear`, `endYear` in `1..horizonYears`).
+- New entries store `amountReal` (today's dollars), which is inflated by `cpiFactor` at execution. Legacy entries with `amountNominal` and/or absolute `date` remain supported for backwards compatibility.
+
+### Chart-to-Transaction Jump
+- Clicking any point on the **Portfolio Balance by Sleeve** chart in `ReplayView.tsx` calls `findClosestTransactionIndices` (`app/src/utils/transactionJump.ts`), scrolls the transactions container smoothly below the sticky `<thead>`, highlights all matching rows for that month, and marks the clicked month with a `ReferenceLine`.
+
+### Local-Only Persistence
+- All settings (`params` and `scheduledExpenses`) and Strategy Optimizer checkpoints are persisted locally in `window.localStorage` (`app/src/utils/storage.ts`). Nothing is sent over the network.
+
+---
+
+## 4. Financial Modeling Assumptions
+
+- **Cohort Start & Return Timing:**
+  - Historical Gauntlet cohorts initialize at January month-end (`YYYY-01`); Era Replay cohorts initialize at the selected start month-end.
+  - The first market return occurs in the following month (monthly mode) or next trading day (daily mode).
+- **Real vs. Nominal Dollars:**
+  - Real values deflate nominal balances and cash flows by cumulative inflation `(1 + inflationRate)^years`.
+- **Market Returns, Dividends & Interest:**
+  - `MarketReturnCommand` applies `equityReturn` (total return, with dividends assumed reinvested), `cashReturn` (compounding `undeployedCash` and `cashReserve`), and `blendedDivRate` (tracking taxable Non-Reg dividend income and stepping up `nonRegAcb`).
+  - Monthly/daily dividend and interest accruals are summed in an `IncomeAccumulator` and flushed annually (and at cohort end) via `flushIncomeOnLedger` as `dividend` / `interest` transaction rows.
+- **Canadian Taxes (`canadianTax.ts`, `simulation.config.json`):**
+  - Uses configured federal and provincial brackets + BPA, 50% capital gains inclusion, 100% taxable RRSP/RRIF withdrawals, tax-free TFSA withdrawals, and annual settlement of Non-Reg interest, dividends, and realized capital gains.
+  - Scheduled `taxable_income` computes incremental marginal Canadian tax via `calculateCanadianTax`, adds `grossReal` to `ytdTaxableIncomeReal`, and deposits `netNominal` into Non-Reg cash (`nonRegAcb` increases by `netNominal`). `non_taxable_income` deposits the full amount with zero tax.
+- **Cash Reserve Refill:**
+  - In dynamic bucket mode, `cash_reserve_refill` moves investable assets pro rata into `cash_reserve` and projects as a `sell` transaction (`"Refill Cash Reserve"`).
+
+---
+
+## 5. How to Extend & Enhance
+
+- **Add a `SimulationParams` field:**
+  1. Add the field to `SimulationParams` in `app/src/engine/types.ts`.
+  2. Add its default and bounds in `simulation.config.json` and `app/src/engine/config.ts`.
+  3. Update `storage.ts` / `modelJson.ts` if special validation or migration is needed, and wire controls in `Sidebar.tsx`.
+- **Add a new ledger command / transaction type:**
+  1. Add any new `AssetAccount` / `WrapperAccount` and `JournalEntryKind` in `doubleEntryLedger.ts` (including zero-balance initializers) and `TradeTransaction['type']` in `types.ts`.
+  2. Write a balanced executor in `accountLedger.ts` that modifies account balances **only** through `ledger.postEntry(...)` (asserting both asset and wrapper postings sum to `0`) and call it from `cohortSimulator.ts`. Never mutate account balances directly.
+  3. Add filter chips, icons, and row rendering in `ReplayView.tsx` (if it shouldn't count as an expense in the chart, exclude it from `scheduledExpensesByYear`).
+  4. Add unit tests in `doubleEntryLedger.test.ts`, `accountLedger.test.ts`, or `simulator.test.ts`.
+- **Add a deployment or market-timing strategy:**
+  1. Add the strategy identifier to `types.ts` and command generation in `strategyCommands.ts`.
+  2. Add documentation in `strategyDocs.ts` and optimizer presets/grid entries in `strategyOptimizer.ts`.
+  3. Expose controls in `Sidebar.tsx`.
+- **Extend Web Workers safely:**
+  - Keep worker payloads plain structured-cloneable data (no functions or class instances).
+  - Always check `msg.runId === this.activeRunId` before invoking callbacks, and still dispatch pending work for the active run when dropping a stale response.
+  - Add mock-worker concurrency tests (stale run, `cancel()`, out-of-order completion, `dispose()`) modeled after `gauntletWorkerPool.test.ts` and `optimizerWorkerPool.test.ts`.
+
+---
+
+## 6. Testing & Verification Rules
+
+- **Golden Snapshot:** `app/src/engine/__snapshots__/ledgerGolden.test.ts.snap` is the committed baseline for `ledgerGolden.test.ts`. Never leave orphaned `.snap` files in `__snapshots__/`.
+- **Before finishing any change**, run from the repo root:
+  ```sh
+  npm run typecheck && npm test && npm run build
+  ```
+  All TypeScript checks, Vitest suites, and the Vite production build (including worker bundles in `docs/assets/`) must pass with exit code `0`.
