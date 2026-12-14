@@ -1059,7 +1059,15 @@ export function StrategyOptimizerModal({
               <span>
                 Click to toggle a year · <strong className="text-slate-300">Shift+Click</strong> to select a range
               </span>
-              <span className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                  Selected (full)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                  Selected (partial)
+                </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
                   Crisis year
@@ -1071,6 +1079,15 @@ export function StrategyOptimizerModal({
                 const isEligible = eligibleYearSet.has(yr);
                 const isSelected = effectiveSelectedYears.includes(yr);
                 const isCrisis = CRISIS_YEARS.includes(yr);
+                const startIdx = series.findIndex((p) => p.year === yr);
+                const targetMonths = Math.max(12, Math.round(params.horizonYears * 12));
+                const isPartialYear =
+                  startIdx >= 0 && series.length - 1 - startIdx < targetMonths;
+                const endIdx =
+                  startIdx >= 0
+                    ? Math.min(series.length - 1, startIdx + targetMonths)
+                    : -1;
+                const endYear = endIdx >= 0 ? series[endIdx]?.year : undefined;
                 const ineligibleReason =
                   yr < minEligibleYear
                     ? `Requires ${minEligibleYear}+ for ${indexScope === 'nasdaq' ? 'NASDAQ' : 'S&P & NASDAQ'}`
@@ -1084,18 +1101,25 @@ export function StrategyOptimizerModal({
                     disabled={isRunning || !isEligible}
                     title={
                       ineligibleReason ??
-                      (isCrisis ? `${yr} (Crisis year)` : String(yr))
+                      `${yr}${endYear ? ` → ${endYear}` : ''}${isPartialYear ? ' (Partial horizon)' : ''}${isCrisis ? ' · Crisis year' : ''}`
                     }
                     onClick={(e) => toggleYear(yr, e.shiftKey)}
-                    className={`py-1 rounded text-[11px] tabular-nums border transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                    className={`py-1 rounded text-[11px] tabular-nums border transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed leading-tight ${
                       isSelected
-                        ? 'bg-emerald-600 border-emerald-500 text-white font-semibold'
+                        ? isPartialYear
+                          ? 'bg-amber-600/80 border-amber-400 text-white font-semibold'
+                          : 'bg-emerald-600 border-emerald-500 text-white font-semibold'
                         : isCrisis && isEligible
                           ? 'bg-slate-900 border-amber-500/50 text-amber-200 hover:border-amber-400'
                           : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                     }`}
                   >
-                    {yr}
+                    <div>{yr}</div>
+                    {isSelected && endYear !== undefined && (
+                      <div className="text-[9px] font-normal opacity-80 leading-tight">
+                        ends {endYear}
+                      </div>
+                    )}
                   </button>
                 );
               })}
