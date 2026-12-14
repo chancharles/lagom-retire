@@ -1356,6 +1356,12 @@ describe('S&P 500 Simulation Engine', () => {
     expect(entries[8].marketTimingStrategy).toBe('dip_buy_ath_sell');
     expect(entries[8].patch.equityTargetPct).toBe(0.72);
 
+    // Entries immediately after the 9 baseline combos cycle round-robin across all combinations that have variations
+    const firstRoundCombos = entries
+      .slice(9, 17)
+      .map((e) => getStrategyCombinationKey(e.deploymentStrategy, e.marketTimingStrategy));
+    expect(new Set(firstRoundCombos).size).toBe(8);
+
     // Post-1971 grid entries sweep across S&P / NASDAQ equity index splits and Rebalance modes
     const splits = new Set(entries.map((e) => e.patch.nasdaqEquityPct).filter((v) => v !== undefined));
     expect(splits.has(0)).toBe(true);

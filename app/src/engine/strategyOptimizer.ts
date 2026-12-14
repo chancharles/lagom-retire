@@ -950,6 +950,7 @@ export function buildDeploymentGridEntries(
       drawdownReference: baseParams.drawdownReference,
     });
   }
+  const baselineCount = entries.length;
 
   const allEquityTargets = Array.from({ length: 21 }, (_, i) => Number((i * 0.05).toFixed(2)));
   const athIndices: AthTriggerIndex[] =
@@ -1162,7 +1163,37 @@ export function buildDeploymentGridEntries(
     }
   }
 
-  return entries;
+  const baselineEntries = entries.slice(0, baselineCount);
+  const queues = new Map<StrategyCombinationKey, GridSearchEntry[]>();
+  for (const opt of STRATEGY_COMBINATION_OPTIONS) {
+    queues.set(opt.key, []);
+  }
+  for (let i = baselineCount; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const key = getStrategyCombinationKey(
+      entry.deploymentStrategy,
+      entry.marketTimingStrategy,
+    );
+    queues.get(key)?.push(entry);
+  }
+
+  const interleavedEntries: GridSearchEntry[] = [];
+  const comboQueues = STRATEGY_COMBINATION_OPTIONS.map(
+    (opt) => queues.get(opt.key) ?? [],
+  );
+  const maxQueueLen = comboQueues.reduce(
+    (max, q) => Math.max(max, q.length),
+    0,
+  );
+  for (let round = 0; round < maxQueueLen; round += 1) {
+    for (const q of comboQueues) {
+      if (round < q.length) {
+        interleavedEntries.push(q[round]);
+      }
+    }
+  }
+
+  return [...baselineEntries, ...interleavedEntries];
 }
 
 export function evaluateGridEntry(
