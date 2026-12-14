@@ -843,7 +843,7 @@ export function ReplayView({
                       Amount ({realMode ? 'Real' : 'Nominal'})
                     </th>
                     <th className="py-2 px-3 text-right">
-                      Running Balance · Equity / Cash ({realMode ? 'Real' : 'Nominal'})
+                      Running Balance · Market (Eq / Cash) &amp; Book (ACB) ({realMode ? 'Real' : 'Nominal'})
                     </th>
                   </tr>
                 </thead>
@@ -861,6 +861,9 @@ export function ReplayView({
                     const isIncome = tx.type === 'income';
                     const eqVal = realMode ? tx.equitiesReal : tx.equitiesNominal;
                     const cashVal = realMode ? tx.cashReal : tx.cashNominal;
+                    const acbVal = realMode
+                      ? tx.remainingAccounts?.nonRegAcbReal
+                      : tx.remainingAccounts?.nonRegAcbNominal;
                     const showTooltip = (el: HTMLElement) => {
                       const rect = el.getBoundingClientRect();
                       setHoveredTx({
@@ -1092,13 +1095,22 @@ export function ReplayView({
                             : formatCad(realMode ? tx.amountReal : tx.amountNominal)}
                         </td>
                         <td className="py-2 px-3 align-top text-right whitespace-nowrap">
-                          <span className="text-emerald-300">
-                            {formatCad(eqVal, true)}
-                          </span>
-                          <span className="text-slate-500"> / </span>
-                          <span className="text-violet-300">
-                            {formatCad(cashVal, true)}
-                          </span>
+                          <div>
+                            <span className="text-[10px] text-slate-500 mr-1">Mkt</span>
+                            <span className="text-emerald-300">
+                              {formatCad(eqVal, true)}
+                            </span>
+                            <span className="text-slate-500"> / </span>
+                            <span className="text-violet-300">
+                              {formatCad(cashVal, true)}
+                            </span>
+                          </div>
+                          {acbVal !== undefined && (
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              <span className="text-slate-500 mr-1">Book (ACB)</span>
+                              <span>{formatCad(acbVal, true)}</span>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

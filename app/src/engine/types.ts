@@ -232,10 +232,12 @@ export interface WithdrawalAccountItem {
 
 export interface RemainingAccountBalances {
   nonRegNominal: number;
+  nonRegAcbNominal?: number;
   tfsaNominal: number;
   rrspNominal: number;
   cashReserveNominal: number;
   nonRegReal: number;
+  nonRegAcbReal?: number;
   tfsaReal: number;
   rrspReal: number;
   cashReserveReal: number;

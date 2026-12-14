@@ -208,6 +208,8 @@ describe('DoubleEntryLedger per-command verification', () => {
       ['buy', 250, 125, 'All In'],
       ['sell', 200, 100, 'Rebalance'],
     ]);
+    expect(txs[2].remainingAccounts?.nonRegAcbNominal).toBeCloseTo(300, 8);
+    expect(txs[2].remainingAccounts?.nonRegAcbReal).toBeCloseTo(150, 8);
   });
 
   it('cash_reserve_refill: moves investable assets pro rata into cashReserve and projects sell event', () => {

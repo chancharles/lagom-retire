@@ -5,7 +5,7 @@ exports[`account ledger golden master > daily-cash-bucket-dynamic is unchanged 1
   "depleted": false,
   "endingTotalReal": 401962,
   "snapshotsDigest": "f505877f062c2ea4:94059",
-  "transactionsDigest": "c2354ac4-518cd3a5:176451",
+  "transactionsDigest": "03ee997176290232:192538",
   "txCount": 273,
   "typeCounts": {
     "buy": 9,
@@ -24,7 +24,7 @@ exports[`account ledger golden master > daily-dca is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1338147,
   "snapshotsDigest": "61e5f3dd-1dcfd581:95748",
-  "transactionsDigest": "e46eb290-32c6b35c:186950",
+  "transactionsDigest": "7d2221f1-5624363d:204059",
   "txCount": 285,
   "typeCounts": {
     "buy": 18,
@@ -43,7 +43,7 @@ exports[`account ledger golden master > daily-default is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1341013,
   "snapshotsDigest": "8a803f466533495c:96325",
-  "transactionsDigest": "535aff65-22bb022e:184068",
+  "transactionsDigest": "4819a13850d5af4e:200753",
   "txCount": 277,
   "typeCounts": {
     "buy": 7,
@@ -62,7 +62,7 @@ exports[`account ledger golden master > daily-dip-buy-ath-sell is unchanged 1`] 
   "depleted": false,
   "endingTotalReal": 1702772,
   "snapshotsDigest": "0ff89228-1ea011c:95249",
-  "transactionsDigest": "98430486-20cb469e:169168",
+  "transactionsDigest": "1c98b8f14ae0f0ac:184598",
   "txCount": 255,
   "typeCounts": {
     "buy": 4,
@@ -81,7 +81,7 @@ exports[`account ledger golden master > daily-drawdown-exit is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 2013504,
   "snapshotsDigest": "058c2fa6-60f4540e:94767",
-  "transactionsDigest": "4d0b0e37-625dae21:169453",
+  "transactionsDigest": "e928104f09b1e66c:184995",
   "txCount": 257,
   "typeCounts": {
     "buy": 8,
@@ -100,7 +100,7 @@ exports[`account ledger golden master > daily-guardrails-1973 is unchanged 1`] =
   "depleted": false,
   "endingTotalReal": 1989467,
   "snapshotsDigest": "b71002ba-1cc910a8:95943",
-  "transactionsDigest": "40ca0c2c62fb20d3:181258",
+  "transactionsDigest": "dd414f337a1e8317:197683",
   "txCount": 273,
   "typeCounts": {
     "buy": 6,
@@ -119,7 +119,7 @@ exports[`account ledger golden master > daily-unfunded is unchanged 1`] = `
   "depleted": true,
   "endingTotalReal": 0,
   "snapshotsDigest": "ba8e9e8859f50563:75554",
-  "transactionsDigest": "bfeeb1ee-4bf2faee:37616",
+  "transactionsDigest": "8a4a0699-48a1a937:41132",
   "txCount": 60,
   "typeCounts": {
     "buy": 2,
@@ -137,7 +137,7 @@ exports[`account ledger golden master > monthly-cash-bucket-1973 is unchanged 1`
   "depleted": false,
   "endingTotalReal": 1832821,
   "snapshotsDigest": "09ea9d1434e6f2cd:96067",
-  "transactionsDigest": "b1d75492-33295b41:190069",
+  "transactionsDigest": "ad1bd73d58d2bcc7:207404",
   "txCount": 289,
   "typeCounts": {
     "buy": 6,
@@ -156,7 +156,7 @@ exports[`account ledger golden master > monthly-cash-bucket-dynamic is unchanged
   "depleted": false,
   "endingTotalReal": 402067,
   "snapshotsDigest": "efd39363-5b3bdbdc:94076",
-  "transactionsDigest": "b737bbcb-20b28d01:175670",
+  "transactionsDigest": "976d7e033bed22b5:191770",
   "txCount": 273,
   "typeCounts": {
     "buy": 9,
@@ -175,7 +175,7 @@ exports[`account ledger golden master > monthly-dca is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1341539,
   "snapshotsDigest": "1f68224b-74855c09:95705",
-  "transactionsDigest": "e621b5505671fef8:187892",
+  "transactionsDigest": "b8f0183878f2b623:205246",
   "txCount": 288,
   "typeCounts": {
     "buy": 18,
@@ -194,7 +194,7 @@ exports[`account ledger golden master > monthly-default is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1348444,
   "snapshotsDigest": "418b74b6-7dbf3f45:96231",
-  "transactionsDigest": "d211a29804291323:189685",
+  "transactionsDigest": "263359ea5c90ee6e:207047",
   "txCount": 288,
   "typeCounts": {
     "buy": 7,
@@ -213,7 +213,7 @@ exports[`account ledger golden master > monthly-dip-buy-ath-sell is unchanged 1`
   "depleted": false,
   "endingTotalReal": 1796919,
   "snapshotsDigest": "6529a36c305268bc:95250",
-  "transactionsDigest": "5b596ebe6638a5c4:169131",
+  "transactionsDigest": "844b0a62612b0703:184621",
   "txCount": 256,
   "typeCounts": {
     "buy": 4,
@@ -232,7 +232,7 @@ exports[`account ledger golden master > monthly-drawdown-exit is unchanged 1`] =
   "depleted": false,
   "endingTotalReal": 2218371,
   "snapshotsDigest": "2036e3be-2f4e4450:95022",
-  "transactionsDigest": "5761972b7eef186f:179140",
+  "transactionsDigest": "ab8c13b9-4344de36:195774",
   "txCount": 274,
   "typeCounts": {
     "buy": 6,
@@ -251,7 +251,7 @@ exports[`account ledger golden master > monthly-drawdown-tranches is unchanged 1
   "depleted": false,
   "endingTotalReal": 1310690,
   "snapshotsDigest": "c1470f1a4c2c4de8:95424",
-  "transactionsDigest": "3caeb41f-f9a3e2e:192317",
+  "transactionsDigest": "852578317776e1d4:210242",
   "txCount": 298,
   "typeCounts": {
     "buy": 27,
@@ -270,7 +270,7 @@ exports[`account ledger golden master > monthly-glidepath-threshold is unchanged
   "depleted": false,
   "endingTotalReal": 3732339,
   "snapshotsDigest": "b6ed140b23e13c8b:95701",
-  "transactionsDigest": "889c75e1717687dd:264613",
+  "transactionsDigest": "6b3fd032663ca657:289582",
   "txCount": 414,
   "typeCounts": {
     "buy": 9,
@@ -289,7 +289,7 @@ exports[`account ledger golden master > monthly-guardrails is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1977680,
   "snapshotsDigest": "fde7e8545e0762a1:96188",
-  "transactionsDigest": "f63503de78f3042c:186825",
+  "transactionsDigest": "567abb87-34893cd6:203828",
   "txCount": 283,
   "typeCounts": {
     "buy": 6,
@@ -308,7 +308,7 @@ exports[`account ledger golden master > monthly-no-expenses is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1424754,
   "snapshotsDigest": "d7de6ebd-4020650f:96264",
-  "transactionsDigest": "f0da6baf6286cd90:186371",
+  "transactionsDigest": "9b3c1aeb45ab23b5:203442",
   "txCount": 283,
   "typeCounts": {
     "buy": 7,
@@ -327,7 +327,7 @@ exports[`account ledger golden master > monthly-spend-first is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 402067,
   "snapshotsDigest": "efd39363-5b3bdbdc:94076",
-  "transactionsDigest": "b737bbcb-20b28d01:175670",
+  "transactionsDigest": "976d7e033bed22b5:191770",
   "txCount": 273,
   "typeCounts": {
     "buy": 9,
@@ -346,7 +346,7 @@ exports[`account ledger golden master > monthly-tfsa-first is unchanged 1`] = `
   "depleted": false,
   "endingTotalReal": 1305079,
   "snapshotsDigest": "563b3770-ca25a56:93943",
-  "transactionsDigest": "df9b115375b60f6d:187247",
+  "transactionsDigest": "6eadc0643c6e7a99:204869",
   "txCount": 291,
   "typeCounts": {
     "buy": 7,
@@ -365,7 +365,7 @@ exports[`account ledger golden master > monthly-unfunded is unchanged 1`] = `
   "depleted": true,
   "endingTotalReal": 0,
   "snapshotsDigest": "2052840d026183a9:75536",
-  "transactionsDigest": "b097e1c73569abec:36717",
+  "transactionsDigest": "f0d96a4e6563b783:40179",
   "txCount": 59,
   "typeCounts": {
     "buy": 2,

@@ -86,6 +86,7 @@ export interface JournalEntry {
     undeployedCash: number;
     cashReserve: number;
     accountBalances: Record<AccountType, number>;
+    nonRegAcb: number;
   };
   transaction?: JournalTransactionMeta;
 }
@@ -328,6 +329,7 @@ export class DoubleEntryLedger {
         undeployedCash: this.undeployedCash,
         cashReserve: this.cashReserve,
         accountBalances: this.accountBalances,
+        nonRegAcb: this.nonRegAcb,
       },
       ...(input.transaction ? { transaction: input.transaction } : {}),
     };
@@ -415,7 +417,7 @@ export function projectTransactions(
     if (!tx) continue;
     if (tx.type !== 'wait' && tx.amountNominal <= 0.01 && !tx.commandId) continue;
 
-    const { equities, undeployedCash, cashReserve, accountBalances } = entry.balancesAfter;
+    const { equities, undeployedCash, cashReserve, accountBalances, nonRegAcb } = entry.balancesAfter;
     const cpi = entry.cpiFactor;
 
     transactions.push({
@@ -434,10 +436,12 @@ export function projectTransactions(
       commandSource: tx.commandSource ?? 'strategy',
       remainingAccounts: {
         nonRegNominal: accountBalances.non_reg,
+        nonRegAcbNominal: nonRegAcb,
         tfsaNominal: accountBalances.tfsa,
         rrspNominal: accountBalances.rrsp,
         cashReserveNominal: cashReserve,
         nonRegReal: accountBalances.non_reg / cpi,
+        nonRegAcbReal: nonRegAcb / cpi,
         tfsaReal: accountBalances.tfsa / cpi,
         rrspReal: accountBalances.rrsp / cpi,
         cashReserveReal: cashReserve / cpi,
