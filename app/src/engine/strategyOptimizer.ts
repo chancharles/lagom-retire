@@ -312,6 +312,10 @@ function aggregateAllYearsCohorts(
 
   let sumEndingReal = 0;
   let sumEndingNominal = 0;
+  let sumEndingAfterTaxReal = 0;
+  let sumEndingAfterTaxNominal = 0;
+  let sumEstateTaxReal = 0;
+  let sumEstateTaxNominal = 0;
   let sum5YrReal = 0;
   let count5YrReal = 0;
   let sum5YrNominal = 0;
@@ -329,6 +333,10 @@ function aggregateAllYearsCohorts(
   for (const c of cohorts) {
     sumEndingReal += c.endingTotalReal;
     sumEndingNominal += c.endingTotalNominal;
+    sumEndingAfterTaxReal += c.endingAfterTaxReal ?? c.endingTotalReal;
+    sumEndingAfterTaxNominal += c.endingAfterTaxNominal ?? c.endingTotalNominal;
+    sumEstateTaxReal += c.endingEstateTaxReal ?? 0;
+    sumEstateTaxNominal += c.endingEstateTaxNominal ?? 0;
     if (typeof c.wealthAt5YrReal === 'number') {
       sum5YrReal += c.wealthAt5YrReal;
       count5YrReal += 1;
@@ -372,6 +380,10 @@ function aggregateAllYearsCohorts(
     depletionYear: survived ? null : minDepletionYear,
     endingTotalReal: sumEndingReal / denom,
     endingTotalNominal: sumEndingNominal / denom,
+    endingAfterTaxReal: sumEndingAfterTaxReal / denom,
+    endingAfterTaxNominal: sumEndingAfterTaxNominal / denom,
+    endingEstateTaxReal: sumEstateTaxReal / denom,
+    endingEstateTaxNominal: sumEstateTaxNominal / denom,
     wealthAt5YrReal: count5YrReal > 0 ? sum5YrReal / count5YrReal : null,
     wealthAt5YrNominal: count5YrNominal > 0 ? sum5YrNominal / count5YrNominal : null,
     wealthAt10YrReal: count10YrReal > 0 ? sum10YrReal / count10YrReal : null,
@@ -432,7 +444,9 @@ export function evaluateStrategiesAcrossAllYears(
 
   const surviving = results
     .filter((r) => r.survived)
-    .sort((a, b) => sortSurvivingResults(a, b, rankingPriority));
+    .sort((a, b) =>
+      sortSurvivingResults(a, b, rankingPriority, baseParams.endingWealthAfterTax),
+    );
   const depleted = results.filter((r) => !r.survived).sort(sortDepletedResults);
 
   const firstStart = startIndices.length > 0 ? series[startIndices[0]] : null;
@@ -489,6 +503,10 @@ export function evaluateStrategiesForYear(
       depletionYear: cohort.depletionYear,
       endingTotalReal: cohort.endingTotalReal,
       endingTotalNominal: cohort.endingTotalNominal,
+      endingAfterTaxReal: cohort.endingAfterTaxReal,
+      endingAfterTaxNominal: cohort.endingAfterTaxNominal,
+      endingEstateTaxReal: cohort.endingEstateTaxReal,
+      endingEstateTaxNominal: cohort.endingEstateTaxNominal,
       wealthAt5YrReal: cohort.wealthAt5YrReal,
       wealthAt5YrNominal: cohort.wealthAt5YrNominal,
       wealthAt10YrReal: cohort.wealthAt10YrReal,
@@ -506,7 +524,9 @@ export function evaluateStrategiesForYear(
 
   const surviving = results
     .filter((r) => r.survived)
-    .sort((a, b) => sortSurvivingResults(a, b, rankingPriority));
+    .sort((a, b) =>
+      sortSurvivingResults(a, b, rankingPriority, baseParams.endingWealthAfterTax),
+    );
   const depleted = results.filter((r) => !r.survived).sort(sortDepletedResults);
 
   const sample = results[0];
@@ -529,11 +549,14 @@ export function sortSurvivingResults(
   a: YearStrategyResult,
   b: YearStrategyResult,
   priority: readonly OptimizerPriorityMetric[] = DEFAULT_OPTIMIZER_PRIORITY,
+  afterTax = false,
 ): number {
   for (const metric of priority) {
     if (metric === 'wealth') {
-      if (b.endingTotalReal !== a.endingTotalReal) {
-        return b.endingTotalReal - a.endingTotalReal;
+      const aWealth = afterTax ? (a.endingAfterTaxReal ?? a.endingTotalReal) : a.endingTotalReal;
+      const bWealth = afterTax ? (b.endingAfterTaxReal ?? b.endingTotalReal) : b.endingTotalReal;
+      if (bWealth !== aWealth) {
+        return bWealth - aWealth;
       }
     } else if (metric === 'min_tight_years') {
       const aTight = a.tightMonths ?? 0;
@@ -665,12 +688,13 @@ export function rankFilteredSurvivingResults(
   survivedCountByCombo: Record<string, number>,
   filter: 'all' | StrategyCombinationKey,
   priority: readonly OptimizerPriorityMetric[] = DEFAULT_OPTIMIZER_PRIORITY,
+  afterTax = false,
 ): RankedSurvivingResult[] {
   const merged = Object.values(survivingByCombo).flat();
   if (merged.length === 0) return [];
 
   const sortedMerged = [...merged].sort((a, b) =>
-    sortSurvivingResults(a, b, priority),
+    sortSurvivingResults(a, b, priority, afterTax),
   );
 
   if (filter === 'all') {
@@ -684,7 +708,7 @@ export function rankFilteredSurvivingResults(
   }
 
   const comboRows = [...(survivingByCombo[filter] ?? [])]
-    .sort((a, b) => sortSurvivingResults(a, b, priority))
+    .sort((a, b) => sortSurvivingResults(a, b, priority, afterTax))
     .slice(0, TOP_PER_COMBINATION_LIMIT);
 
   const rankById = new Map<string, number>();
@@ -701,7 +725,7 @@ export function rankFilteredSurvivingResults(
     )
     .map(([key]) => {
       const sortedOther = [...(survivingByCombo[key] ?? [])].sort((a, b) =>
-        sortSurvivingResults(a, b, priority),
+        sortSurvivingResults(a, b, priority, afterTax),
       );
       return sortedOther[TOP_PER_COMBINATION_LIMIT - 1];
     })
@@ -710,7 +734,7 @@ export function rankFilteredSurvivingResults(
   return comboRows.map((row) => {
     const overallRank = rankById.get(row.id) ?? 1;
     const isLowerBound = cappedOtherCombos.some(
-      (tenthItem) => sortSurvivingResults(tenthItem, row, priority) < 0,
+      (tenthItem) => sortSurvivingResults(tenthItem, row, priority, afterTax) < 0,
     );
     return { row, overallRank, isLowerBound };
   });
@@ -735,6 +759,7 @@ export function getSortedCombinationFilterOptions(
   survivingByCombo: Record<string, YearStrategyResult[]>,
   survivedCountByCombo: Record<string, number>,
   priority: readonly OptimizerPriorityMetric[] = DEFAULT_OPTIMIZER_PRIORITY,
+  afterTax = false,
 ): SortedCombinationFilterOption[] {
   return STRATEGY_COMBINATION_OPTIONS.map((opt, origIdx) => {
     const bestEntry = rankFilteredSurvivingResults(
@@ -742,6 +767,7 @@ export function getSortedCombinationFilterOptions(
       survivedCountByCombo,
       opt.key,
       priority,
+      afterTax,
     )[0];
     const count =
       survivedCountByCombo[opt.key] ?? (survivingByCombo[opt.key]?.length ?? 0);
@@ -1225,6 +1251,10 @@ export function evaluateGridEntry(
     depletionYear: cohort.depletionYear,
     endingTotalReal: cohort.endingTotalReal,
     endingTotalNominal: cohort.endingTotalNominal,
+    endingAfterTaxReal: cohort.endingAfterTaxReal,
+    endingAfterTaxNominal: cohort.endingAfterTaxNominal,
+    endingEstateTaxReal: cohort.endingEstateTaxReal,
+    endingEstateTaxNominal: cohort.endingEstateTaxNominal,
     wealthAt5YrReal: cohort.wealthAt5YrReal,
     wealthAt5YrNominal: cohort.wealthAt5YrNominal,
     wealthAt10YrReal: cohort.wealthAt10YrReal,

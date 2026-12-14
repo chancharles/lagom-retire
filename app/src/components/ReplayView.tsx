@@ -413,12 +413,27 @@ export function ReplayView({
           tone={cohort.survived ? 'emerald' : 'rose'}
         />
         <StatPill
-          label={`Ending Wealth (${realMode ? 'Real' : 'Nominal'})`}
+          label={`Ending Wealth (${params.endingWealthAfterTax ? 'After-Tax ' : ''}${realMode ? 'Real' : 'Nominal'})`}
           value={formatCad(
-            realMode ? cohort.endingTotalReal : cohort.endingTotalNominal,
+            params.endingWealthAfterTax
+              ? realMode
+                ? (cohort.endingAfterTaxReal ?? cohort.endingTotalReal)
+                : (cohort.endingAfterTaxNominal ?? cohort.endingTotalNominal)
+              : realMode
+                ? cohort.endingTotalReal
+                : cohort.endingTotalNominal,
             true,
           )}
-          subtext={`5y: ${
+          subtext={`${
+            params.endingWealthAfterTax
+              ? `Est. Tax: -${formatCad(
+                  realMode
+                    ? (cohort.endingEstateTaxReal ?? 0)
+                    : (cohort.endingEstateTaxNominal ?? 0),
+                  true,
+                )} · `
+              : ''
+          }5y: ${
             (realMode ? cohort.wealthAt5YrReal : cohort.wealthAt5YrNominal) == null
               ? '—'
               : formatCad((realMode ? cohort.wealthAt5YrReal : cohort.wealthAt5YrNominal)!, true)

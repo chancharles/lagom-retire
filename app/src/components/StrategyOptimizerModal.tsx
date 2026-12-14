@@ -398,25 +398,30 @@ export function StrategyOptimizerModal({
 
   const prevTightThresholdRef = useRef(params.tightThresholdPct);
   const prevIncludePartialRef = useRef(params.includePartialHorizon);
+  const prevAfterTaxRef = useRef(params.endingWealthAfterTax);
   useEffect(() => {
     if (
       params.tightThresholdPct !== prevTightThresholdRef.current ||
-      params.includePartialHorizon !== prevIncludePartialRef.current
+      params.includePartialHorizon !== prevIncludePartialRef.current ||
+      params.endingWealthAfterTax !== prevAfterTaxRef.current
     ) {
       prevTightThresholdRef.current = params.tightThresholdPct;
       prevIncludePartialRef.current = params.includePartialHorizon;
+      prevAfterTaxRef.current = params.endingWealthAfterTax;
       resetToBaseline();
     } else if (
       gridState.status !== 'idle' &&
       gridState.runParams &&
       (gridState.runParams.tightThresholdPct !== params.tightThresholdPct ||
-        !!gridState.runParams.includePartialHorizon !== params.includePartialHorizon)
+        !!gridState.runParams.includePartialHorizon !== params.includePartialHorizon ||
+        !!gridState.runParams.endingWealthAfterTax !== params.endingWealthAfterTax)
     ) {
       resetToBaseline();
     }
   }, [
     params.tightThresholdPct,
     params.includePartialHorizon,
+    params.endingWealthAfterTax,
     gridState.status,
     gridState.runParams,
     resetToBaseline,
@@ -519,7 +524,9 @@ export function StrategyOptimizerModal({
     const computeOverallTop = (): YearStrategyResult[] =>
       Object.values(survivingByCombo)
         .flat()
-        .sort((a, b) => sortSurvivingResults(a, b, runPriority))
+        .sort((a, b) =>
+          sortSurvivingResults(a, b, runPriority, runParamsSnapshot.endingWealthAfterTax),
+        )
         .slice(0, TOP_PER_COMBINATION_LIMIT);
 
     let survivingTop: YearStrategyResult[] =
@@ -571,7 +578,9 @@ export function StrategyOptimizerModal({
         if (!comboList.some((item) => item.id === res.id)) {
           const prevBestId = survivingTop[0]?.id;
           comboList.push(res);
-          comboList.sort((a, b) => sortSurvivingResults(a, b, runPriority));
+          comboList.sort((a, b) =>
+            sortSurvivingResults(a, b, runPriority, runParamsSnapshot.endingWealthAfterTax),
+          );
           if (comboList.length > TOP_PER_COMBINATION_LIMIT) {
             comboList.length = TOP_PER_COMBINATION_LIMIT;
           }
@@ -852,11 +861,13 @@ export function StrategyOptimizerModal({
     activeSurvivedCountByCombo,
     comboFilter,
     rankingPriority,
+    params.endingWealthAfterTax,
   );
   const sortedComboOptions = getSortedCombinationFilterOptions(
     activeSurvivingByCombo,
     activeSurvivedCountByCombo,
     rankingPriority,
+    params.endingWealthAfterTax,
   );
   const selectedComboLabel =
     comboFilter === 'all'
@@ -869,7 +880,16 @@ export function StrategyOptimizerModal({
   const quickPickYears = CRISIS_YEARS.filter((y) => availableYears.includes(y));
 
   const formatEndingWealth = (r: YearStrategyResult) =>
-    formatCad(realMode ? r.endingTotalReal : r.endingTotalNominal, true);
+    formatCad(
+      params.endingWealthAfterTax
+        ? realMode
+          ? (r.endingAfterTaxReal ?? r.endingTotalReal)
+          : (r.endingAfterTaxNominal ?? r.endingTotalNominal)
+        : realMode
+          ? r.endingTotalReal
+          : r.endingTotalNominal,
+      true,
+    );
 
   const formatMilestoneLine = (r: YearStrategyResult) => {
     const w5 = realMode ? r.wealthAt5YrReal : r.wealthAt5YrNominal;
@@ -1362,7 +1382,8 @@ export function StrategyOptimizerModal({
                       rp.simulationGranularity !== params.simulationGranularity ||
                       rp.withdrawalStrategy !== params.withdrawalStrategy ||
                       rp.cashReserveMode !== params.cashReserveMode ||
-                      rp.currentEquityPct !== params.currentEquityPct;
+                      rp.currentEquityPct !== params.currentEquityPct ||
+                      !!rp.endingWealthAfterTax !== params.endingWealthAfterTax;
                     return (
                       <div className="pt-1 border-t border-slate-800/70 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-1.5">
                         <span>
@@ -1447,7 +1468,7 @@ export function StrategyOptimizerModal({
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
               <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5">
                 <div className="text-[10px] text-slate-400">
-                  {evaluationScope === 'all_years' ? 'Avg Ending Wealth' : 'Ending Wealth'} ({realMode ? 'Real' : 'Nom'})
+                  {evaluationScope === 'all_years' ? 'Avg Ending Wealth' : 'Ending Wealth'} ({params.endingWealthAfterTax ? 'After-Tax ' : ''}{realMode ? 'Real' : 'Nom'})
                 </div>
                 <div className="font-bold text-emerald-400 text-sm mt-0.5">
                   {formatEndingWealth(summary.bestStrategy)}
@@ -1569,7 +1590,7 @@ export function StrategyOptimizerModal({
                     <th className="py-2.5 px-3 font-medium">Strategy</th>
                     <th className="py-2.5 px-3 font-medium">Status</th>
                     <th className="py-2.5 px-3 font-medium text-right">
-                      {evaluationScope === 'all_years' ? 'Avg Ending Wealth' : 'Ending Wealth'} ({realMode ? 'Real' : 'Nom'})
+                      {evaluationScope === 'all_years' ? 'Avg Ending Wealth' : 'Ending Wealth'} ({params.endingWealthAfterTax ? 'After-Tax ' : ''}{realMode ? 'Real' : 'Nom'})
                     </th>
                     <th className="py-2.5 px-3 font-medium text-right">
                       {evaluationScope === 'all_years' ? 'Avg Tight Yrs' : 'Tight Yrs'} (&lt;{Math.round(params.tightThresholdPct * 100)}%)
@@ -1672,7 +1693,7 @@ export function StrategyOptimizerModal({
                       {evaluationScope === 'all_years' ? 'Survival' : 'Status'}
                     </th>
                     <th className="py-2.5 px-3 font-medium text-right">
-                      {evaluationScope === 'all_years' ? 'Avg Ending Wealth' : 'Ending Wealth'} ({realMode ? 'Real' : 'Nom'})
+                      {evaluationScope === 'all_years' ? 'Avg Ending Wealth' : 'Ending Wealth'} ({params.endingWealthAfterTax ? 'After-Tax ' : ''}{realMode ? 'Real' : 'Nom'})
                     </th>
                     <th className="py-2.5 px-3 font-medium text-right">
                       {evaluationScope === 'all_years' ? 'Avg Max Portfolio DD' : 'Max Portfolio DD'}

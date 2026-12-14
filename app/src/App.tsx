@@ -306,6 +306,8 @@ export function App() {
                 horizonYears={debouncedParams.horizonYears}
                 includePartialHorizon={debouncedParams.includePartialHorizon}
                 tightThresholdPct={debouncedParams.tightThresholdPct}
+                endingWealthAfterTax={debouncedParams.endingWealthAfterTax}
+                province={debouncedParams.province}
                 selectedStartYm={selectedStartYm}
                 onSelectCohort={(ym) => {
                   setSelectedStartYm(ym);

@@ -491,7 +491,40 @@ export function Sidebar({
             );
           })()}
           <div className="space-y-1">
-            <span className="text-[11px] text-slate-400 block truncate">Filing Status</span>
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] text-slate-400 truncate">Filing Status</span>
+              <div className="relative group/filing inline-flex items-center">
+                <button
+                  type="button"
+                  className="text-slate-400 hover:text-emerald-300 focus:text-emerald-300 focus:outline-none cursor-help"
+                  aria-label="About Single vs Couple Filing Status"
+                >
+                  <Info className="w-3.5 h-3.5" />
+                </button>
+                <div
+                  role="tooltip"
+                  className="pointer-events-none opacity-0 group-hover/filing:opacity-100 group-focus-within/filing:opacity-100 transition-opacity duration-150 fixed sm:absolute right-0 sm:left-auto top-full mt-1.5 z-50 w-72 rounded-xl bg-slate-900 border border-slate-700 p-3 shadow-2xl text-[11px] text-slate-200 space-y-1.5 leading-relaxed"
+                >
+                  <div className="font-semibold text-emerald-300">
+                    Single vs. Couple Tax Filing
+                  </div>
+                  <p>
+                    <strong className="text-slate-100">Single:</strong> Annual taxable income
+                    (withdrawals, CPP/OAS, pension, Non-Reg income) is taxed on one
+                    individual&apos;s Federal + Provincial brackets and Basic Personal Amount (BPA).
+                  </p>
+                  <p>
+                    <strong className="text-slate-100">Couple:</strong> Annual taxable income is
+                    split 50/50 between two spouses, effectively doubling the BPA and bracket
+                    thresholds.
+                  </p>
+                  <p className="text-[10px] text-slate-400 pt-1 border-t border-slate-800">
+                    Note: After-Tax Ending Wealth always uses a Single final return (modeling
+                    Canadian spousal rollover on first death).
+                  </p>
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-2 rounded-lg bg-slate-950 border border-slate-700 p-0.5 text-[11px]">
               {(['single', 'couple'] as FilingStatus[]).map((status) => (
                 <button
@@ -508,6 +541,62 @@ export function Sidebar({
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-400">Ending Wealth</span>
+            <div className="relative group/estate inline-flex items-center">
+              <button
+                type="button"
+                className="text-slate-400 hover:text-emerald-300 focus:text-emerald-300 focus:outline-none cursor-help"
+                aria-label="About Pre-Tax vs After-Tax Ending Wealth"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+              <div
+                role="tooltip"
+                className="pointer-events-none opacity-0 group-hover/estate:opacity-100 group-focus-within/estate:opacity-100 transition-opacity duration-150 fixed sm:absolute left-0 top-full mt-1.5 z-50 w-72 rounded-xl bg-slate-900 border border-slate-700 p-3 shadow-2xl text-[11px] text-slate-200 space-y-1.5 leading-relaxed"
+              >
+                <div className="font-semibold text-sky-300">
+                  Pre-Tax vs. After-Tax (Est. Estate)
+                </div>
+                <p>
+                  <strong className="text-slate-100">Pre-Tax:</strong> Raw ending portfolio
+                  balance before terminal taxes.
+                </p>
+                <p>
+                  <strong className="text-slate-100">After-Tax (Estate):</strong> Estimates
+                  Canadian deemed-disposition tax on a Single final return at runway end:
+                  TFSA &amp; Cash Reserve at <strong className="text-slate-100">0%</strong>,
+                  RRSP/RRIF at <strong className="text-slate-100">100%</strong>, and Non-Reg
+                  unrealized gain above ACB at{' '}
+                  <strong className="text-slate-100">50%</strong> (excludes probate fees).
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 rounded-lg bg-slate-950 border border-slate-700 p-0.5 text-[11px]">
+            {(
+              [
+                { value: false, label: 'Pre-Tax' },
+                { value: true, label: 'After-Tax (Estate)' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={String(opt.value)}
+                type="button"
+                onClick={() => update('endingWealthAfterTax', opt.value)}
+                className={`py-1 rounded font-medium transition cursor-pointer ${
+                  params.endingWealthAfterTax === opt.value
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 

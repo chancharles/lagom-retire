@@ -10,6 +10,7 @@
   "horizonYears": 40,
   "province": "ON",
   "filingStatus": "couple",
+  "endingWealthAfterTax": false,
   "tightThresholdPct": 0.45,
   "includePartialHorizon": true,
   "nonRegUnrealizedGainPct": 0,

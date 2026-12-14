@@ -111,6 +111,7 @@ export function parseSimulationParams(raw: unknown): SimulationParams {
     horizonYears: readFiniteNumber(obj, 'horizonYears'),
     province: readEnumValue<ProvinceCode>(obj, 'province', PROVINCE_CODES),
     filingStatus: readEnumValue<FilingStatus>(obj, 'filingStatus', FILING_STATUSES),
+    endingWealthAfterTax: obj.endingWealthAfterTax === true,
     tightThresholdPct: readFiniteNumber(obj, 'tightThresholdPct'),
     includePartialHorizon: obj.includePartialHorizon === true,
     nonRegUnrealizedGainPct: readFiniteNumber(obj, 'nonRegUnrealizedGainPct'),

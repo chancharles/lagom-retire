@@ -9,6 +9,7 @@ import {
 } from './sp500';
 import {
   calculateCanadianTax,
+  calculateEstateTax,
   getAccountInclusionRate,
   solveGrossWithdrawal,
 } from './canadianTax';
@@ -2046,5 +2047,105 @@ describe('S&P 500 Simulation Engine', () => {
       const exitTx = txs.find((t) => t.reason.startsWith('Peak Drawdown Exit (-20%)'));
       expect(exitTx?.ym).toBe('2000-06');
     }
+  });
+
+  it('computes single-return Canadian estate tax and After-Tax Ending Wealth in monthly/daily modes and ranks by it when enabled', () => {
+    // 1. calculateEstateTax: 0% TFSA, 100% RRSP, 50% Non-Reg unrealized gain on a single return
+    expect(
+      calculateEstateTax({ rrspReal: 0, nonRegReal: 200_000, nonRegAcbReal: 200_000, province: 'ON' }),
+    ).toBe(0);
+    const rrspTax = calculateEstateTax({
+      rrspReal: 500_000,
+      nonRegReal: 0,
+      nonRegAcbReal: 0,
+      province: 'ON',
+    });
+    expect(rrspTax).toBeCloseTo(calculateCanadianTax(500_000, 'ON', 'single'), 6);
+    const gainTax = calculateEstateTax({
+      rrspReal: 0,
+      nonRegReal: 300_000,
+      nonRegAcbReal: 100_000,
+      province: 'ON',
+    });
+    expect(gainTax).toBeCloseTo(calculateCanadianTax(100_000, 'ON', 'single'), 6);
+
+    // 2. simulateCohort: TFSA-only has 0 estate tax; RRSP-heavy has >0 estate tax (monthly & daily)
+    const idx2000 = findIndexByYm(series, '2000-01');
+    const dailySeries = buildDailySeries(raw);
+    for (const granularity of ['monthly', 'daily'] as const) {
+      const tfsaOnly = simulateCohort(
+        series,
+        idx2000,
+        {
+          ...TEST_PARAMS,
+          horizonYears: 5,
+          nonRegCad: 0,
+          nonRegUsd: 0,
+          tfsaCad: 1_000_000,
+          rrspCad: 0,
+          cashReserveCad: 100_000,
+          simulationGranularity: granularity,
+        },
+        granularity === 'daily' ? dailySeries : undefined,
+      );
+      expect(tfsaOnly.endingEstateTaxReal).toBe(0);
+      expect(tfsaOnly.endingAfterTaxReal).toBeCloseTo(tfsaOnly.endingTotalReal, 6);
+
+      const rrspHeavy = simulateCohort(
+        series,
+        idx2000,
+        {
+          ...TEST_PARAMS,
+          horizonYears: 5,
+          nonRegCad: 0,
+          nonRegUsd: 0,
+          tfsaCad: 0,
+          rrspCad: 1_000_000,
+          cashReserveCad: 100_000,
+          filingStatus: 'couple',
+          simulationGranularity: granularity,
+        },
+        granularity === 'daily' ? dailySeries : undefined,
+      );
+      expect(rrspHeavy.endingEstateTaxReal).toBeGreaterThan(0);
+      expect(rrspHeavy.endingAfterTaxReal!).toBeLessThan(rrspHeavy.endingTotalReal);
+    }
+
+    // 3. sortSurvivingResults ranks by endingAfterTaxReal when afterTax=true
+    const rowHighPreLowPost = {
+      id: 'rrsp',
+      label: 'RRSP',
+      deploymentStrategy: 'lump_sum' as const,
+      marketTimingStrategy: 'buy_and_hold' as const,
+      startYm: '2000-01',
+      endYm: '2020-01',
+      yearsSimulated: 20,
+      isPartial: false,
+      survived: true,
+      depletionYear: null,
+      endingTotalReal: 2_000_000,
+      endingTotalNominal: 2_000_000,
+      endingAfterTaxReal: 1_100_000,
+      endingAfterTaxNominal: 1_100_000,
+      minTotalReal: 500_000,
+      tightMonths: 0,
+      maxRealPortfolioDrawdown: -0.2,
+      longestUnderwaterMonths: 12,
+    };
+    const rowLowerPreHighPost = {
+      ...rowHighPreLowPost,
+      id: 'tfsa',
+      label: 'TFSA',
+      endingTotalReal: 1_500_000,
+      endingTotalNominal: 1_500_000,
+      endingAfterTaxReal: 1_500_000,
+      endingAfterTaxNominal: 1_500_000,
+    };
+    expect(
+      sortSurvivingResults(rowHighPreLowPost, rowLowerPreHighPost, ['wealth'], false),
+    ).toBeLessThan(0);
+    expect(
+      sortSurvivingResults(rowHighPreLowPost, rowLowerPreHighPost, ['wealth'], true),
+    ).toBeGreaterThan(0);
   });
 });

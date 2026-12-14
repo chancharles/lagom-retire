@@ -23,6 +23,7 @@ import {
 import type {
   CohortResult,
   GauntletSummary,
+  ProvinceCode,
 } from '../engine/types';
 import { formatCad, formatPct } from '../utils/format';
 
@@ -34,6 +35,8 @@ interface GauntletViewProps {
   horizonYears: number;
   includePartialHorizon?: boolean;
   tightThresholdPct: number;
+  endingWealthAfterTax?: boolean;
+  province?: ProvinceCode;
   selectedStartYm: string;
   onSelectCohort: (startYm: string) => void;
 }
@@ -65,6 +68,8 @@ export function GauntletView({
   horizonYears,
   includePartialHorizon = false,
   tightThresholdPct,
+  endingWealthAfterTax = false,
+  province,
   selectedStartYm,
   onSelectCohort,
 }: GauntletViewProps) {
@@ -87,6 +92,7 @@ export function GauntletView({
             effectiveHorizonYears,
             includePartialHorizon,
             tightThresholdPct,
+            province,
           ),
     [
       summary,
@@ -94,11 +100,18 @@ export function GauntletView({
       horizonYears,
       includePartialHorizon,
       tightThresholdPct,
+      province,
     ],
   );
 
   const endingValue = (c: CohortResult) =>
-    realMode ? c.endingTotalReal : c.endingTotalNominal;
+    endingWealthAfterTax
+      ? realMode
+        ? (c.endingAfterTaxReal ?? c.endingTotalReal)
+        : (c.endingAfterTaxNominal ?? c.endingTotalNominal)
+      : realMode
+        ? c.endingTotalReal
+        : c.endingTotalNominal;
   const milestone5Yr = (c: CohortResult) =>
     realMode ? c.wealthAt5YrReal : c.wealthAt5YrNominal;
   const milestone10Yr = (c: CohortResult) =>
@@ -108,21 +121,33 @@ export function GauntletView({
   const minValue = (c: CohortResult) =>
     realMode ? c.minTotalReal : c.minTotalNominal;
 
-  const medianEnding = realMode
-    ? activeSummary.medianEndingReal
-    : activeSummary.medianEndingNominal;
+  const medianEnding = endingWealthAfterTax
+    ? realMode
+      ? (activeSummary.medianEndingAfterTaxReal ?? activeSummary.medianEndingReal)
+      : (activeSummary.medianEndingAfterTaxNominal ?? activeSummary.medianEndingNominal)
+    : realMode
+      ? activeSummary.medianEndingReal
+      : activeSummary.medianEndingNominal;
   const median5Yr = realMode
     ? activeSummary.medianWealthAt5YrReal
     : activeSummary.medianWealthAt5YrNominal;
   const median10Yr = realMode
     ? activeSummary.medianWealthAt10YrReal
     : activeSummary.medianWealthAt10YrNominal;
-  const p10Ending = realMode
-    ? activeSummary.p10EndingReal
-    : activeSummary.p10EndingNominal;
-  const worstEnding = realMode
-    ? activeSummary.worstEndingReal
-    : activeSummary.worstEndingNominal;
+  const p10Ending = endingWealthAfterTax
+    ? realMode
+      ? (activeSummary.p10EndingAfterTaxReal ?? activeSummary.p10EndingReal)
+      : (activeSummary.p10EndingAfterTaxNominal ?? activeSummary.p10EndingNominal)
+    : realMode
+      ? activeSummary.p10EndingReal
+      : activeSummary.p10EndingNominal;
+  const worstEnding = endingWealthAfterTax
+    ? realMode
+      ? (activeSummary.worstEndingAfterTaxReal ?? activeSummary.worstEndingReal)
+      : (activeSummary.worstEndingAfterTaxNominal ?? activeSummary.worstEndingNominal)
+    : realMode
+      ? activeSummary.worstEndingReal
+      : activeSummary.worstEndingNominal;
 
   const scatterData = useMemo(() => {
     return activeSummary.completeCohorts.map((c) => ({
@@ -163,19 +188,14 @@ export function GauntletView({
     let best: CohortResult | null = null;
     let worst: CohortResult | null = null;
     for (const c of activeSummary.completeCohorts) {
-      const val = realMode ? c.endingTotalReal : c.endingTotalNominal;
-      if (
-        !best ||
-        val > (realMode ? best.endingTotalReal : best.endingTotalNominal)
-      ) {
+      const val = endingValue(c);
+      if (!best || val > endingValue(best)) {
         best = c;
       }
       if (!worst) {
         worst = c;
       } else {
-        const worstVal = realMode
-          ? worst.endingTotalReal
-          : worst.endingTotalNominal;
+        const worstVal = endingValue(worst);
         const isWorse =
           val < worstVal ||
           (val === worstVal &&
@@ -314,7 +334,7 @@ export function GauntletView({
         />
         <KpiCard
           icon={<Trophy className="w-5 h-5 text-sky-400" />}
-          label={`Median Ending Wealth (${realMode ? 'Real' : 'Nominal'})`}
+          label={`Median Ending Wealth (${endingWealthAfterTax ? 'After-Tax ' : ''}${realMode ? 'Real' : 'Nominal'})`}
           value={hasCompleteCohorts ? formatCad(medianEnding, true) : '—'}
           subtext={
             hasCompleteCohorts

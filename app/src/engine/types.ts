@@ -144,6 +144,7 @@ export interface SimulationParams {
   horizonYears: number;
   province: ProvinceCode;
   filingStatus: FilingStatus;
+  endingWealthAfterTax: boolean;
   tightThresholdPct: number;
   /** When true, partial-horizon cohorts count toward survival/tightness stats. */
   includePartialHorizon: boolean;
@@ -286,6 +287,10 @@ export interface CohortResult {
   startingInvestableCad: number;
   endingTotalNominal: number;
   endingTotalReal: number;
+  endingAfterTaxReal?: number;
+  endingAfterTaxNominal?: number;
+  endingEstateTaxReal?: number;
+  endingEstateTaxNominal?: number;
   wealthAt5YrReal?: number | null;
   wealthAt5YrNominal?: number | null;
   wealthAt10YrReal?: number | null;
@@ -315,6 +320,12 @@ export interface GauntletSummary {
   medianEndingNominal: number;
   p10EndingNominal: number;
   worstEndingNominal: number;
+  medianEndingAfterTaxReal?: number;
+  p10EndingAfterTaxReal?: number;
+  worstEndingAfterTaxReal?: number;
+  medianEndingAfterTaxNominal?: number;
+  p10EndingAfterTaxNominal?: number;
+  worstEndingAfterTaxNominal?: number;
   medianWealthAt5YrReal?: number | null;
   medianWealthAt5YrNominal?: number | null;
   medianWealthAt10YrReal?: number | null;
@@ -357,6 +368,10 @@ export interface YearStrategyResult {
   depletionYear: number | null;
   endingTotalReal: number;
   endingTotalNominal: number;
+  endingAfterTaxReal?: number;
+  endingAfterTaxNominal?: number;
+  endingEstateTaxReal?: number;
+  endingEstateTaxNominal?: number;
   wealthAt5YrReal?: number | null;
   wealthAt5YrNominal?: number | null;
   wealthAt10YrReal?: number | null;

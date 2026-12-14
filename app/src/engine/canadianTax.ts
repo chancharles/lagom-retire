@@ -150,6 +150,23 @@ export function calculateCanadianTax(
 }
 
 /**
+ * Estimate Canadian deemed-disposition terminal tax (in today's real dollars)
+ * on a single final return: 100% of remaining RRSP/RRIF plus 50% of unrealized
+ * Non-Reg capital gains above ACB. TFSA and Cash Reserve pass tax-free.
+ */
+export function calculateEstateTax(input: {
+  rrspReal: number;
+  nonRegReal: number;
+  nonRegAcbReal: number;
+  province: ProvinceCode;
+}): number {
+  const rrspTaxable = Math.max(0, input.rrspReal);
+  const nonRegGain = Math.max(0, input.nonRegReal - Math.max(0, input.nonRegAcbReal));
+  const taxableIncomeReal = rrspTaxable + nonRegGain * 0.5;
+  return calculateCanadianTax(taxableIncomeReal, input.province, 'single');
+}
+
+/**
  * Fraction of a gross withdrawal that is included in Canadian taxable income:
  * - TFSA: 0%
  * - RRSP / RRIF: 100%

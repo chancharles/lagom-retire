@@ -21,6 +21,7 @@ import type {
   IncomeAccumulator,
   LedgerClock,
 } from './accountLedger';
+import { calculateEstateTax } from './canadianTax';
 import { INITIAL_SIMULATION_PARAMS } from './config';
 import { findDailyMonthEndIndex } from './sp500';
 import {
@@ -1298,6 +1299,15 @@ function simulateCohortDaily(
   const isPartial = monthOffset < targetMonths;
   const w5 = extractMilestoneWealth(snapshots, depletionYear, 5);
   const w10 = extractMilestoneWealth(snapshots, depletionYear, 10);
+  const endingEstateTaxReal = calculateEstateTax({
+    rrspReal: lastSnap.rrspReal,
+    nonRegReal: lastSnap.nonRegReal,
+    nonRegAcbReal: lastSnap.nonRegReal > 0 && lastCpiDaily > 0 ? ledger.nonRegAcb / lastCpiDaily : 0,
+    province: params.province,
+  });
+  const endingEstateTaxNominal = endingEstateTaxReal * lastCpiDaily;
+  const endingAfterTaxReal = Math.max(0, lastSnap.totalReal - endingEstateTaxReal);
+  const endingAfterTaxNominal = Math.max(0, lastSnap.totalNominal - endingEstateTaxNominal);
 
   return {
     startYm: startPoint.ym,
@@ -1311,6 +1321,10 @@ function simulateCohortDaily(
     startingInvestableCad,
     endingTotalNominal: lastSnap.totalNominal,
     endingTotalReal: lastSnap.totalReal,
+    endingAfterTaxReal,
+    endingAfterTaxNominal,
+    endingEstateTaxReal,
+    endingEstateTaxNominal,
     wealthAt5YrReal: w5.real,
     wealthAt5YrNominal: w5.nominal,
     wealthAt10YrReal: w10.real,
@@ -1569,6 +1583,16 @@ export function simulateCohort(
   const lastSnap = snapshots[snapshots.length - 1];
   const w5 = extractMilestoneWealth(snapshots, depletionYear, 5);
   const w10 = extractMilestoneWealth(snapshots, depletionYear, 10);
+  const finalCpiMonthly = Math.pow(1 + params.inflationRate, simMonths / 12);
+  const endingEstateTaxReal = calculateEstateTax({
+    rrspReal: lastSnap.rrspReal,
+    nonRegReal: lastSnap.nonRegReal,
+    nonRegAcbReal: lastSnap.nonRegReal > 0 && finalCpiMonthly > 0 ? ledger.nonRegAcb / finalCpiMonthly : 0,
+    province: params.province,
+  });
+  const endingEstateTaxNominal = endingEstateTaxReal * finalCpiMonthly;
+  const endingAfterTaxReal = Math.max(0, lastSnap.totalReal - endingEstateTaxReal);
+  const endingAfterTaxNominal = Math.max(0, lastSnap.totalNominal - endingEstateTaxNominal);
 
   return {
     startYm: startPoint.ym,
@@ -1582,6 +1606,10 @@ export function simulateCohort(
     startingInvestableCad,
     endingTotalNominal: lastSnap.totalNominal,
     endingTotalReal: lastSnap.totalReal,
+    endingAfterTaxReal,
+    endingAfterTaxNominal,
+    endingEstateTaxReal,
+    endingEstateTaxNominal,
     wealthAt5YrReal: w5.real,
     wealthAt5YrNominal: w5.nominal,
     wealthAt10YrReal: w10.real,
@@ -1674,6 +1702,12 @@ export function buildGauntletSummary(
   const sortedNominal = completeCohorts
     .map((c) => c.endingTotalNominal)
     .sort((a, b) => a - b);
+  const sortedAfterTaxReal = completeCohorts
+    .map((c) => c.endingAfterTaxReal ?? c.endingTotalReal)
+    .sort((a, b) => a - b);
+  const sortedAfterTaxNominal = completeCohorts
+    .map((c) => c.endingAfterTaxNominal ?? c.endingTotalNominal)
+    .sort((a, b) => a - b);
 
   const failedYears = completeCohorts
     .map((c) => c.depletionYear)
@@ -1691,6 +1725,12 @@ export function buildGauntletSummary(
     medianEndingNominal: percentile(sortedNominal, 0.5),
     p10EndingNominal: percentile(sortedNominal, 0.1),
     worstEndingNominal: sortedNominal[0] ?? 0,
+    medianEndingAfterTaxReal: percentile(sortedAfterTaxReal, 0.5),
+    p10EndingAfterTaxReal: percentile(sortedAfterTaxReal, 0.1),
+    worstEndingAfterTaxReal: sortedAfterTaxReal[0] ?? 0,
+    medianEndingAfterTaxNominal: percentile(sortedAfterTaxNominal, 0.5),
+    p10EndingAfterTaxNominal: percentile(sortedAfterTaxNominal, 0.1),
+    worstEndingAfterTaxNominal: sortedAfterTaxNominal[0] ?? 0,
     medianWealthAt5YrReal: medianNullable(completeCohorts.map((c) => c.wealthAt5YrReal)),
     medianWealthAt5YrNominal: medianNullable(completeCohorts.map((c) => c.wealthAt5YrNominal)),
     medianWealthAt10YrReal: medianNullable(completeCohorts.map((c) => c.wealthAt10YrReal)),
@@ -1703,6 +1743,7 @@ export function sliceCohortToYears(
   cohort: CohortResult,
   viewYears: number,
   tightThresholdPct: number,
+  province?: SimulationParams['province'],
 ): CohortResult {
   if (cohort.snapshots.length === 0) return cohort;
 
@@ -1771,6 +1812,36 @@ export function sliceCohortToYears(
 
   const w5 = extractMilestoneWealth(slicedSnaps, depletionYear, 5);
   const w10 = extractMilestoneWealth(slicedSnaps, depletionYear, 10);
+  const isFullSnapshot = lastSnap === cohort.snapshots[cohort.snapshots.length - 1];
+  let endingEstateTaxReal = cohort.endingEstateTaxReal ?? 0;
+  let endingEstateTaxNominal = cohort.endingEstateTaxNominal ?? 0;
+  let endingAfterTaxReal = cohort.endingAfterTaxReal ?? lastSnap.totalReal;
+  let endingAfterTaxNominal = cohort.endingAfterTaxNominal ?? lastSnap.totalNominal;
+  if (!isFullSnapshot) {
+    if (province) {
+      const fullLastSnap = cohort.snapshots[cohort.snapshots.length - 1];
+      const fullNonRegReal = fullLastSnap?.nonRegReal ?? 0;
+      const fullGainRatio =
+        fullNonRegReal > 0 && cohort.endingTotalReal > 0
+          ? Math.max(0, Math.min(1, (cohort.endingEstateTaxReal ?? 0) > 0 ? 0.5 : 0))
+          : 0;
+      endingEstateTaxReal = calculateEstateTax({
+        rrspReal: lastSnap.rrspReal,
+        nonRegReal: lastSnap.nonRegReal,
+        nonRegAcbReal: lastSnap.nonRegReal * (1 - fullGainRatio),
+        province,
+      });
+      const cpiRatio = lastSnap.totalReal > 0 ? lastSnap.totalNominal / lastSnap.totalReal : 1;
+      endingEstateTaxNominal = endingEstateTaxReal * cpiRatio;
+      endingAfterTaxReal = Math.max(0, lastSnap.totalReal - endingEstateTaxReal);
+      endingAfterTaxNominal = Math.max(0, lastSnap.totalNominal - endingEstateTaxNominal);
+    } else {
+      endingEstateTaxReal = 0;
+      endingEstateTaxNominal = 0;
+      endingAfterTaxReal = lastSnap.totalReal;
+      endingAfterTaxNominal = lastSnap.totalNominal;
+    }
+  }
 
   return {
     ...cohort,
@@ -1781,6 +1852,10 @@ export function sliceCohortToYears(
     depletionYear,
     endingTotalNominal: lastSnap.totalNominal,
     endingTotalReal: lastSnap.totalReal,
+    endingAfterTaxReal,
+    endingAfterTaxNominal,
+    endingEstateTaxReal,
+    endingEstateTaxNominal,
     wealthAt5YrReal: w5.real,
     wealthAt5YrNominal: w5.nominal,
     wealthAt10YrReal: w10.real,
@@ -1802,6 +1877,7 @@ export function sliceGauntletSummaryToYears(
   viewYears: number,
   includePartialHorizon: boolean,
   tightThresholdPct: number,
+  province?: SimulationParams['province'],
 ): GauntletSummary {
   const allCohorts = [...summary.completeCohorts, ...summary.partialCohorts].sort(
     (a, b) => a.startYear - b.startYear,
@@ -1810,7 +1886,7 @@ export function sliceGauntletSummaryToYears(
   const partialCohorts: CohortResult[] = [];
 
   for (const cohort of allCohorts) {
-    const sliced = sliceCohortToYears(cohort, viewYears, tightThresholdPct);
+    const sliced = sliceCohortToYears(cohort, viewYears, tightThresholdPct, province);
     if (sliced.isPartial && !includePartialHorizon) {
       partialCohorts.push(sliced);
     } else {
