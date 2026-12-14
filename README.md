@@ -34,35 +34,54 @@ mise run check      # Runs typecheck + test + build
 ## Architecture & File Map
 
 ```text
+├── AGENTS.md                       # Contributor & coding-agent guide
+├── README.md                       # Project overview & modeling reference
 ├── simulation.config.json          # Baseline parameters + Federal/Provincial tax brackets
 ├── mise.toml                       # Node 22 toolchain & task definitions
 ├── vite.config.ts                  # Vite root (app/), base './', outDir (docs/), data middleware
+├── .agents/skills/                 # Project-specific AI coding skills
 ├── data/
 │   ├── sp500.json                  # Daily ^GSPC closes (1927-12-30 → 2026-11-25)
 │   └── nasdaq.json                 # Daily ^IXIC closes (1971-02-05 → 2026-12-04)
 ├── docs/                           # Production build output for GitHub Pages
+├── scenarios/                      # Scenario JSON fixtures
+├── scripts/                        # Model evaluation scripts (eval.mjs, evaluate-model.ts)
 └── app/src/
     ├── App.tsx                     # Root state, dataset loading, 500ms debounce, top-center spinner
     ├── components/
-    │   ├── Sidebar.tsx             # All simulation controls, info boxes, drag-drop withdrawal order
-    │   ├── GauntletView.tsx        # Historical Gauntlet KPIs, heatmap, strategy table, scatter plot
-    │   ├── ReplayView.tsx          # Era Deep-Dive Replay charts + Buy & Sell Transactions log
+    │   ├── Sidebar.tsx             # Separate Deployment & Market Timing sections, JSON import/export, Scheduled Events, Dip-Accel tooltip, drag-drop withdrawal order
+    │   ├── GauntletView.tsx        # Runway View toolbar, KPI cards with 5y/10y milestones, non-blocking incremental heatmap, drawdown scatter plot
+    │   ├── ReplayView.tsx          # Era Deep-Dive Replay charts, Chart-to-Transaction Jump, ledger-derived transactions table
     │   ├── StrategyGuideModal.tsx  # Interactive guide ordered to match Sidebar sections
-    │   ├── StrategyOptimizerModal.tsx # Per-start-year strategy ranker ("Find Best Strategy")
+    │   ├── StrategyOptimizerModal.tsx # Single/All-Years Web Worker grid search, Top 10 per combo, combo filter preserving overall rank, running-state locks
     │   └── RangeSlider.tsx         # Shared slider control
     ├── engine/
     │   ├── types.ts                # Core TypeScript interfaces (SimulationParams, CohortResult, etc.)
     │   ├── config.ts               # Validates simulation.config.json into INITIAL_SIMULATION_PARAMS
     │   ├── canadianTax.ts          # Progressive Federal/Provincial tax engine & gross-up solver
     │   ├── sp500.ts                # Monthly/daily resamplers, crisis presets, era descriptions
-    │   ├── simulator.ts            # Monthly & daily simulation loops, gauntlet, transaction log
+    │   ├── doubleEntryLedger.ts    # Balanced asset/wrapper double-entry ledger & projectTransactions
+    │   ├── accountLedger.ts        # Command executors, scheduled command expansion, tax & income
+    │   ├── strategyCommands.ts     # Deployment & market-timing command generators
+    │   ├── cohortSimulator.ts      # Monthly & daily simulation loops, gauntlet, and snapshot slicing
+    │   ├── strategyOptimizer.ts    # Grid search entry builder, combo ranking, single/all-years evaluators
+    │   ├── simulator.ts            # Public barrel re-exporting engine APIs
+    │   ├── modelJson.ts            # JSON model serialization/parsing
     │   ├── strategyDocs.ts         # Documentation copy for deployment, timing, withdrawal, reserve
-    │   ├── config.test.ts          # Config schema & tax bracket loader tests
-    │   └── simulator.test.ts       # Engine, tax, withdrawal order, NASDAQ, & transaction tests
-    └── utils/
-        ├── format.ts               # CAD currency and percentage formatters
-        ├── storage.ts              # localStorage persistence (saveParams, loadSavedParams, clearSavedParams)
-        └── useDebouncedValue.ts    # 500ms parameter debounce hook
+    │   ├── *.test.ts               # Engine unit & golden-master tests
+    │   └── __snapshots__/
+    │       └── ledgerGolden.test.ts.snap # Committed golden-master snapshot
+    ├── utils/
+    │   ├── format.ts               # CAD currency, percentage, and formatDuration formatters
+    │   ├── storage.ts              # localStorage persistence for params, scheduled events, and grid checkpoints
+    │   ├── useDebouncedValue.ts    # 500ms parameter debounce hook
+    │   ├── useIncrementalGauntlet.ts # Worker-backed incremental gauntlet state hook
+    │   ├── gauntletWorkerPool.ts   # Race-safe Web Worker pool for Historical Gauntlet
+    │   ├── optimizerWorkerPool.ts  # Race-safe Web Worker pool for Strategy Optimizer
+    │   └── transactionJump.ts      # Closest-month matcher for chart-to-table jump
+    └── workers/
+        ├── gauntlet.worker.ts      # Module worker running simulateCohort batches
+        └── optimizer.worker.ts     # Module worker running evaluateGridEntry batches
 ```
 
 ---
@@ -70,11 +89,12 @@ mise run check      # Runs typecheck + test + build
 ## Features & Modeling Details
 
 ### 1. Historical Gauntlet & Era Deep-Dive Replay
-- **Historical Gauntlet** ([`GauntletView.tsx`](app/src/components/GauntletView.tsx)): Stress-tests your portfolio across all complete rolling cohorts (`1928–1986` for 40-year S&P 500; `1972–1986` for 40-year NASDAQ) plus post-1986 partial-horizon stress tests. Displays corresponding **NASDAQ (`^IXIC`)** numbers alongside S&P 500 in KPI cards, heatmap tiles, strategy face-off rows, and scatter plot tooltips.
+- **Historical Gauntlet** ([`GauntletView.tsx`](app/src/components/GauntletView.tsx)): Stress-tests your portfolio across all complete rolling cohorts (`1928–1986` for 40-year S&P 500; `1972–1986` for 40-year NASDAQ) plus post-1986 partial-horizon stress tests. Streams cohorts off the main thread via [`gauntletWorkerPool.ts`](app/src/utils/gauntletWorkerPool.ts) so heatmap tiles remain clickable while loading, displays **5-year & 10-year milestone wealth**, and includes an instant **Runway View** toolbar (`5 / 10 / 20 / {horizonYears}` years) powered by snapshot slicing (`sliceCohortToYears`).
 - **Era Deep-Dive Replay** ([`ReplayView.tsx`](app/src/components/ReplayView.tsx)): Inspects any crisis preset (`1929`, `1966`, `1973`, `2000`, `2007`, `2020`, `2022`) or January start year (`1928–2025`), showing:
-  - Outcome summary pills (with NASDAQ comparison for `1971-02` and later).
-  - Synchronized **Portfolio Balance by Sleeve** stacked area chart and **S&P 500 & NASDAQ Drawdown + Annualized Spending** chart.
-  - **Buy & Sell Transactions** table at the bottom of the Portfolio Balance card (enabled via `recordTransactions: true` in `simulateCohort`), showing color-coded `Buy` / `Sell` badges, dates, event/rule, real or nominal amounts, and S&P 500 / NASDAQ closes.
+  - Outcome summary pills (with 5y/10y milestones and NASDAQ comparison for `1971-02` and later).
+  - Synchronized **Portfolio Balance by Sleeve** stacked area chart and **S&P 500 & NASDAQ Drawdown + Annualized Spending** chart, with **Chart-to-Transaction Jump** (clicking any chart point scrolls to and highlights the matching month in the transactions table).
+  - **Buy, Sell & Ad-Hoc Expense Transactions** table derived directly from `projectTransactions(ledger.journal)` in [`doubleEntryLedger.ts`](app/src/engine/doubleEntryLedger.ts), showing color-coded badges, dates, event/rule, real or nominal amounts, and S&P 500 / NASDAQ closes.
+- **Find Best Strategy (Strategy Optimizer)** ([`StrategyOptimizerModal.tsx`](app/src/components/StrategyOptimizerModal.tsx)): Runs a parallel Web Worker grid search across **9 Strategy + Exit Strategy combinations** for either a **Single Start Year** or **All Years** (`1928+` S&P / `1971+` NASDAQ). Supports Stop & Resume with `localStorage` checkpoints, human-readable `Elapsed` & `Est. remaining` timers (`1h 12m 05s` / `4m 32s` / `18s`), disables all controls except **Stop & Keep Best** while running, stores only the **Top 10** surviving parameter sets per combination in memory, and provides a Strategy + Exit Strategy filter dropdown that preserves each row's overall `#` rank.
 - **Today's Dollars (Real) Default**: Charts default to inflation-adjusted CAD with a header toggle for Nominal CAD.
 
 ### 2. Canadian Progressive Tax Engine (`canadianTax.ts`)
@@ -92,10 +112,11 @@ mise run check      # Runs typecheck + test + build
 ### 3. Simulation Controls, Granularity & Persistence
 - **Simulation Granularity**: Defaults to **By Day** (`"daily"`), placed in a collapsed-by-default section at the top of [`Sidebar.tsx`](app/src/components/Sidebar.tsx). Daily mode evaluates market-timing triggers, drawdowns, and 5%-drift threshold rebalancing on every trading day; **By Month** evaluates at month-end closes.
 - **Strategies**:
-  - **Capital Deployment**: Lump Sum, 100% Cash (Day 1), Time-Based DCA, and DCA + Dip Acceleration (`-10/-20/-30%`).
-  - **Market Timing**: Buy & Hold, Sell at `-N%` ATH → Timed Re-Entry, and Dip Buy (`-15/-30/-40%`) → ATH Sell (`+15/+30/+40%`).
+  - **Deployment Strategy**: Lump Sum, Hold Current Allocation (Stay Put), Time-Based DCA, and DCA + Dip Acceleration (`-10%` → 1/3, `-20%` → 1/2, `-30%` → 100% of remaining equity gap), with a configurable `0–6` month initial wait (default `0 mos` / Day 1).
+  - **Market Timing & Exit Strategy** (separate collapsible section in [`Sidebar.tsx`](app/src/components/Sidebar.tsx)): Buy & Hold, Sell at `-N%` ATH/Peak → Timed Re-Entry, and Dip Buy (`-15/-30/-40%`) → ATH Sell (`+15/+30/+40%`), with configurable **ATH Trigger Index** (`S&P 500` / `NASDAQ`) and **Peak Reference** (`All-Time High` / `Peak Since Entry`).
   - **Withdrawal & Reserve**: Fixed, 5-Yr Cash-Bucket Volatility Shield, Dynamic Guardrails, and Cash-Bucket + Guardrails, paired with `Dynamic Bucket` or `Spend First (Yr 1–5)` reserve modes.
-- **Price-Only Index Caveat**: Both `^GSPC` and `^IXIC` datasets are price-only; use **Equity Dividend Yield Add-Back** (plus **Bond %**, **Cash %**, and **MER %**) to model total returns.
+- **Scheduled Expenses & Income**: Configure one-time or periodic expenses, taxable income, and non-taxable income in today's real dollars (`ScheduledExpenseCommand`).
+- **Price-Only Index Caveat**: Both `^GSPC` and `^IXIC` datasets are price-only; use **Equity Dividend Yield Add-Back** (plus **Cash %** and **MER %**) to model total returns.
 - **Local Storage Persistence**: All sidebar parameter changes persist in `localStorage` (`lagom-retire.simulationParams.v1`). Clicking **Reset** clears `localStorage` and restores [`simulation.config.json`](simulation.config.json) defaults.
 
 ---
@@ -105,6 +126,8 @@ mise run check      # Runs typecheck + test + build
 - **Updating Tax Brackets**: Edit `taxBrackets.federal` and `taxBrackets.provinces` in [`simulation.config.json`](simulation.config.json). Use `"upTo": null` for the top unbounded bracket. The Province tooltip in [`Sidebar.tsx`](app/src/components/Sidebar.tsx) reads directly from this config.
 - **Updating Market Data**: `data/sp500.json` and `data/nasdaq.json` use `{ symbol, name, source, downloadedAt, startDate, endDate, count, data: [{ d: "YYYY-MM-DD", c: number }] }`. Note that `^IXIC` starts `1971-02-05`; always guard against pre-1971 start dates before calling `findIndexByYm` on `nasdaqSeries`.
 - **Engine Invariants**:
-  - Keep `accountBalances.non_reg + accountBalances.tfsa + accountBalances.rrsp === equities + bonds + undeployedCash` across returns, withdrawals, and cash-reserve refills in both monthly and daily loops.
-  - Keep `simulator.test.ts` using its own `TEST_PARAMS` fixture rather than relying on personal account balances in [`simulation.config.json`](simulation.config.json) (which may be `0` or customized).
+  - **Double-Entry Ledger Single Source of Truth**: Account balances (`asset:*` and `wrapper:*`, including `equities`, `undeployedCash`, `cashReserve`, `non_reg`, `tfsa`, and `rrsp`) must only be modified through balanced `DoubleEntryLedger.postEntry` journal transactions in [`doubleEntryLedger.ts`](app/src/engine/doubleEntryLedger.ts) (both asset and wrapper books must sum to `0`).
+  - Keep `accountBalances.non_reg + accountBalances.tfsa + accountBalances.rrsp === equities + undeployedCash` across returns, withdrawals, and cash-reserve refills in both monthly and daily loops.
+  - Keep [`ledgerGolden.test.ts.snap`](app/src/engine/__snapshots__/ledgerGolden.test.ts.snap) updated via `vitest -u` whenever intentional engine changes affect journal outputs, with no orphaned `.snap` files.
+  - Keep [`simulator.test.ts`](app/src/engine/simulator.test.ts) using its own `TEST_PARAMS` fixture rather than relying on personal account balances in [`simulation.config.json`](simulation.config.json) (which may be `0` or customized).
   - Keep `recordTransactions` opt-in (`SimulateCohortOptions`) so `runHistoricalGauntlet` and `compareStrategies` remain fast.
