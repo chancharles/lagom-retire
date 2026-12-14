@@ -90,9 +90,7 @@ describe('OptimizerWorkerPool', () => {
     const run1Id = pool.run({
       entries,
       params: DEFAULT_PARAMS,
-      evaluationScope: 'all_years',
-      year: 1966,
-      startIndicesForAll: [0, 12],
+      startIndices: [0, 12],
       batchSize: 2,
       onBatch: run1Batch,
       onComplete: run1Complete,
@@ -106,9 +104,7 @@ describe('OptimizerWorkerPool', () => {
     const run2Id = pool.run({
       entries,
       params: DEFAULT_PARAMS,
-      evaluationScope: 'all_years',
-      year: 1966,
-      startIndicesForAll: [0, 12],
+      startIndices: [0, 12],
       batchSize: 2,
       onBatch: (results) => run2Results.push(...results),
       onComplete: run2Complete,
@@ -151,9 +147,7 @@ describe('OptimizerWorkerPool', () => {
     pool.run({
       entries: makeEntries(2),
       params: DEFAULT_PARAMS,
-      evaluationScope: 'single_year',
-      year: 1966,
-      startIndicesForAll: [],
+      startIndices: [0],
       batchSize: 2,
       onBatch,
       onComplete,
@@ -183,9 +177,7 @@ describe('OptimizerWorkerPool', () => {
     pool.run({
       entries: makeEntries(6),
       params: DEFAULT_PARAMS,
-      evaluationScope: 'all_years',
-      year: 1966,
-      startIndicesForAll: [0],
+      startIndices: [0],
       batchSize: 2,
       onBatch: (results) => {
         for (const r of results) seenIds.push(r.id);
@@ -231,9 +223,7 @@ describe('OptimizerWorkerPool', () => {
     pool.run({
       entries: makeEntries(2),
       params: DEFAULT_PARAMS,
-      evaluationScope: 'single_year',
-      year: 1966,
-      startIndicesForAll: [],
+      startIndices: [0],
       batchSize: 2,
       onBatch,
       onComplete: vi.fn(),

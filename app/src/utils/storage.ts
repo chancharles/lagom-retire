@@ -71,6 +71,7 @@ function validateScheduledExpenses(value: unknown): ScheduledExpenseCommand[] {
 
 export interface SavedGridSearch {
   year: number;
+  selectedYears?: number[];
   indexScope?: GridIndexScope;
   evaluationScope?: OptimizerEvaluationScope;
   rankingPriority?: OptimizerPriorityMetric[];
@@ -285,8 +286,22 @@ export function loadSavedGridSearch(): SavedGridSearch | null {
       }
     }
 
+    const rawSelectedYears = obj.selectedYears;
+    const selectedYears: number[] | undefined = Array.isArray(rawSelectedYears)
+      ? Array.from(
+          new Set(
+            rawSelectedYears.filter(
+              (y): y is number => typeof y === 'number' && Number.isInteger(y),
+            ),
+          ),
+        ).sort((a, b) => a - b)
+      : evaluationScope === 'single_year'
+        ? [obj.year]
+        : undefined;
+
     return {
       year: obj.year,
+      ...(selectedYears ? { selectedYears } : {}),
       indexScope,
       evaluationScope,
       rankingPriority,

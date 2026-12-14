@@ -21,13 +21,16 @@ import {
   DEFAULT_PARAMS,
   evaluateGridEntry,
   evaluateGridEntryAllYears,
+  evaluateGridEntryForYears,
   evaluateStrategiesAcrossAllYears,
   evaluateStrategiesForYear,
+  evaluateStrategiesForYears,
   getAllStartIndices,
   getAvailableStartYears,
   getCompleteStartIndices,
   getGauntletCohortSlots,
   getSortedCombinationFilterOptions,
+  getStartIndicesForYears,
   getStrategyCombinationKey,
   isCashStartStrategy,
   rankFilteredSurvivingResults,
@@ -2147,5 +2150,49 @@ describe('S&P 500 Simulation Engine', () => {
     expect(
       sortSurvivingResults(rowHighPreLowPost, rowLowerPreHighPost, ['wealth'], true),
     ).toBeGreaterThan(0);
+  });
+
+  it('getStartIndicesForYears, evaluateStrategiesForYears, and evaluateGridEntryForYears unify single-year and arbitrary multi-year evaluation', () => {
+    const indices = getStartIndicesForYears(series, [2000, 1929, 2000, 1966]);
+    expect(indices).toHaveLength(3);
+    expect(indices.map((idx) => series[idx].year)).toEqual([1929, 1966, 2000]);
+
+    // 1-year mode matches evaluateStrategiesForYear
+    const singleSummary = evaluateStrategiesForYears(series, [1966], TEST_PARAMS);
+    const legacySingle = evaluateStrategiesForYear(series, 1966, TEST_PARAMS);
+    expect(singleSummary.year).toBe(1966);
+    expect(singleSummary.cohortCount).toBe(1);
+    expect(singleSummary.bestStrategy?.id).toBe(legacySingle.bestStrategy?.id);
+
+    // Custom 3-year crisis subset aggregates across all 3 years
+    const multiSummary = evaluateStrategiesForYears(
+      series,
+      [1929, 1966, 2000],
+      TEST_PARAMS,
+    );
+    expect(multiSummary.cohortCount).toBe(3);
+    expect(multiSummary.selectedYears).toEqual([1929, 1966, 2000]);
+    expect(multiSummary.eraLabel).toContain('3 Selected Years');
+    for (const row of multiSummary.surviving) {
+      expect(row.survivalCount).toBe(3);
+      expect(row.cohortCount).toBe(3);
+    }
+
+    // evaluateGridEntryForYears works for both 1 index and multiple indices
+    const entry = buildDeploymentGridEntries(TEST_PARAMS, 1966, 'sp500')[0];
+    const singleGrid = evaluateGridEntryForYears(
+      series,
+      TEST_PARAMS,
+      entry,
+      [indices[1]],
+    );
+    expect(singleGrid.cohortCount).toBeUndefined();
+    const multiGrid = evaluateGridEntryForYears(
+      series,
+      TEST_PARAMS,
+      entry,
+      indices,
+    );
+    expect(multiGrid.cohortCount).toBe(3);
   });
 });

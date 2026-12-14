@@ -394,6 +394,7 @@ export interface YearStrategySummary {
   yearsSimulated: number;
   isPartial: boolean;
   evaluationScope?: OptimizerEvaluationScope;
+  selectedYears?: number[];
   cohortCount?: number;
   totalCount: number;
   survivedCount: number;

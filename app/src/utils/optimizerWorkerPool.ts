@@ -2,7 +2,6 @@ import type { GridSearchEntry } from '../engine/simulator';
 import type {
   DailyPoint,
   MonthlyPoint,
-  OptimizerEvaluationScope,
   SimulationParams,
   YearStrategyResult,
 } from '../engine/types';
@@ -26,9 +25,7 @@ export interface OptimizerWorkerPoolOptions {
 export interface OptimizerWorkerRunOptions {
   entries: GridSearchEntry[];
   params: SimulationParams;
-  evaluationScope: OptimizerEvaluationScope;
-  year: number;
-  startIndicesForAll: number[];
+  startIndices: number[];
   batchSize?: number;
   onBatch: (results: YearStrategyResult[]) => void;
   onComplete: () => void;
@@ -42,9 +39,7 @@ interface ActiveRunState {
   remainingCount: number;
   batchSize: number;
   params: SimulationParams;
-  evaluationScope: OptimizerEvaluationScope;
-  year: number;
-  startIndicesForAll: number[];
+  startIndices: number[];
   onBatch: (results: YearStrategyResult[]) => void;
   onComplete: () => void;
   onError?: (message: string) => void;
@@ -136,7 +131,12 @@ export class OptimizerWorkerPool {
       return runId;
     }
 
-    const defaultBatchSize = options.evaluationScope === 'all_years' ? 2 : 8;
+    const defaultBatchSize =
+      options.startIndices.length <= 1
+        ? 8
+        : options.startIndices.length <= 5
+          ? 4
+          : 2;
     const batchSize = Math.max(1, options.batchSize ?? defaultBatchSize);
 
     this.activeRun = {
@@ -146,9 +146,7 @@ export class OptimizerWorkerPool {
       remainingCount: options.entries.length,
       batchSize,
       params: options.params,
-      evaluationScope: options.evaluationScope,
-      year: options.year,
-      startIndicesForAll: options.startIndicesForAll,
+      startIndices: options.startIndices,
       onBatch: options.onBatch,
       onComplete: options.onComplete,
       onError: options.onError,
@@ -193,9 +191,7 @@ export class OptimizerWorkerPool {
       runId: run.runId,
       entries: batch,
       params: run.params,
-      evaluationScope: run.evaluationScope,
-      year: run.year,
-      startIndicesForAll: run.startIndicesForAll,
+      startIndices: run.startIndices,
     });
   }
 

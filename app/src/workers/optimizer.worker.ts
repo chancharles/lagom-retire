@@ -1,6 +1,5 @@
 import {
-  evaluateGridEntry,
-  evaluateGridEntryAllYears,
+  evaluateGridEntryForYears,
   type GridSearchEntry,
 } from '../engine/simulator';
 import { buildNasdaqLookup } from '../engine/sp500';
@@ -8,7 +7,6 @@ import type {
   DailyPoint,
   MonthlyPoint,
   NasdaqLookup,
-  OptimizerEvaluationScope,
   SimulationParams,
   YearStrategyResult,
 } from '../engine/types';
@@ -26,9 +24,7 @@ export type OptimizerWorkerRequest =
       runId: number;
       entries: GridSearchEntry[];
       params: SimulationParams;
-      evaluationScope: OptimizerEvaluationScope;
-      year: number;
-      startIndicesForAll: number[];
+      startIndices: number[];
     };
 
 export type OptimizerWorkerResponse =
@@ -74,24 +70,14 @@ self.onmessage = (event: MessageEvent<OptimizerWorkerRequest>) => {
     try {
       const results: YearStrategyResult[] = [];
       for (const entry of msg.entries) {
-        const res =
-          msg.evaluationScope === 'all_years'
-            ? evaluateGridEntryAllYears(
-                cachedSeries,
-                msg.params,
-                entry,
-                msg.startIndicesForAll,
-                cachedDailySeries,
-                cachedNasdaqLookup,
-              )
-            : evaluateGridEntry(
-                cachedSeries,
-                msg.year,
-                msg.params,
-                entry,
-                cachedDailySeries,
-                cachedNasdaqLookup,
-              );
+        const res = evaluateGridEntryForYears(
+          cachedSeries,
+          msg.params,
+          entry,
+          msg.startIndices,
+          cachedDailySeries,
+          cachedNasdaqLookup,
+        );
         results.push(res);
       }
       const response: OptimizerWorkerResponse = {

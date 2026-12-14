@@ -295,6 +295,46 @@ export function getCompleteStartIndices(
   return indices;
 }
 
+export function getStartIndicesForYears(
+  series: MonthlyPoint[],
+  years: readonly number[],
+): number[] {
+  const sortedYears = Array.from(
+    new Set(years.filter((y) => Number.isInteger(y))),
+  ).sort((a, b) => a - b);
+  const indices: number[] = [];
+  for (const yr of sortedYears) {
+    const idx = series.findIndex((p) => p.year === yr);
+    if (idx >= 0 && idx < series.length - 12) {
+      indices.push(idx);
+    }
+  }
+  return indices;
+}
+
+export function formatSelectedYearsLabel(
+  years: readonly number[],
+  includePartialHorizon: boolean,
+  isAllAvailable = false,
+): string {
+  if (years.length === 0) return 'No years selected';
+  if (years.length === 1) return `${years[0]}`;
+  const isContiguous = years.every(
+    (y, idx) => idx === 0 || y === years[idx - 1] + 1,
+  );
+  const partialTag = includePartialHorizon ? ', incl. partial' : '';
+  if (isContiguous) {
+    const rangeStr = `${years[0]}–${years[years.length - 1]}`;
+    return isAllAvailable
+      ? `All Years (${rangeStr}, ${years.length} cohorts${partialTag})`
+      : `${rangeStr} (${years.length} cohorts${partialTag})`;
+  }
+  if (years.length <= 5) {
+    return `${years.length} Selected Years (${years.join(', ')})`;
+  }
+  return `${years.length} Selected Years (${years.slice(0, 4).join(', ')} … ${years[years.length - 1]})`;
+}
+
 function aggregateAllYearsCohorts(
   meta: {
     id: string;
@@ -537,6 +577,92 @@ export function evaluateStrategiesForYear(
     eraLabel: describeHistoricalEra(startPt.year, startPt.ym),
     yearsSimulated: sample?.yearsSimulated ?? 0,
     isPartial: sample?.isPartial ?? false,
+    totalCount: results.length,
+    survivedCount: surviving.length,
+    bestStrategy: surviving[0] ?? null,
+    surviving,
+    depleted,
+  };
+}
+
+export function evaluateStrategiesForYears(
+  series: MonthlyPoint[],
+  selectedYears: readonly number[],
+  baseParams: SimulationParams,
+  dailySeries?: DailyPoint[],
+  nasdaqLookup?: NasdaqLookup,
+  rankingPriority: readonly OptimizerPriorityMetric[] = DEFAULT_OPTIMIZER_PRIORITY,
+  isAllAvailable = false,
+): YearStrategySummary {
+  const sortedYears = Array.from(
+    new Set(selectedYears.filter((y) => Number.isInteger(y))),
+  ).sort((a, b) => a - b);
+
+  if (sortedYears.length === 1) {
+    const single = evaluateStrategiesForYear(
+      series,
+      sortedYears[0],
+      baseParams,
+      dailySeries,
+      nasdaqLookup,
+      rankingPriority,
+    );
+    return {
+      ...single,
+      selectedYears: [single.year],
+      cohortCount: 1,
+    };
+  }
+
+  const startIndices = getStartIndicesForYears(series, sortedYears);
+  const validYears = startIndices.map((idx) => series[idx].year);
+  const configs = buildDeploymentCombinationConfigs(baseParams);
+
+  const results: YearStrategyResult[] =
+    startIndices.length === 0
+      ? []
+      : configs.map((cfg) => {
+          const cohorts = startIndices.map((idx) =>
+            simulateCohort(series, idx, cfg.params, dailySeries, {
+              nasdaqLookup,
+            }),
+          );
+          return aggregateAllYearsCohorts(
+            {
+              id: cfg.id,
+              label: cfg.label,
+              deploymentStrategy: cfg.deploymentStrategy,
+              marketTimingStrategy: cfg.marketTimingStrategy,
+            },
+            cohorts,
+            {
+              deploymentStrategy: cfg.deploymentStrategy,
+              marketTimingStrategy: cfg.marketTimingStrategy,
+            },
+          );
+        });
+
+  const surviving = results
+    .filter((r) => r.survived)
+    .sort((a, b) =>
+      sortSurvivingResults(a, b, rankingPriority, baseParams.endingWealthAfterTax),
+    );
+  const depleted = results.filter((r) => !r.survived).sort(sortDepletedResults);
+
+  return {
+    year: validYears[0] ?? 1928,
+    startYm: validYears[0] ? `${validYears[0]}-01` : '',
+    endYm: results[0]?.endYm ?? '',
+    eraLabel: formatSelectedYearsLabel(
+      validYears,
+      baseParams.includePartialHorizon,
+      isAllAvailable,
+    ),
+    yearsSimulated: results[0]?.yearsSimulated ?? baseParams.horizonYears,
+    isPartial: false,
+    evaluationScope: 'all_years',
+    selectedYears: validYears,
+    cohortCount: startIndices.length,
     totalCount: results.length,
     survivedCount: surviving.length,
     bestStrategy: surviving[0] ?? null,
@@ -1288,6 +1414,35 @@ export function evaluateGridEntryAllYears(
     },
     cohorts,
     entry.patch,
+  );
+}
+
+export function evaluateGridEntryForYears(
+  series: MonthlyPoint[],
+  baseParams: SimulationParams,
+  entry: GridSearchEntry,
+  startIndices: number[],
+  dailySeries?: DailyPoint[],
+  nasdaqLookup?: NasdaqLookup,
+): YearStrategyResult {
+  if (startIndices.length === 1) {
+    const year = series[startIndices[0]]?.year ?? 1928;
+    return evaluateGridEntry(
+      series,
+      year,
+      baseParams,
+      entry,
+      dailySeries,
+      nasdaqLookup,
+    );
+  }
+  return evaluateGridEntryAllYears(
+    series,
+    baseParams,
+    entry,
+    startIndices,
+    dailySeries,
+    nasdaqLookup,
   );
 }
 
