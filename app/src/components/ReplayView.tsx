@@ -830,7 +830,7 @@ export function ReplayView({
           ) : (
             <div
               ref={txContainerRef}
-              className="max-h-72 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60"
+              className="max-h-72 overflow-auto rounded-xl border border-slate-800 bg-slate-950/60"
               onScroll={() => hoveredTx && setHoveredTx(null)}
             >
               <table className="w-full text-left text-xs">
@@ -842,8 +842,14 @@ export function ReplayView({
                     <th className="py-2 px-3 text-right">
                       Amount ({realMode ? 'Real' : 'Nominal'})
                     </th>
-                    <th className="py-2 px-3 text-right">
-                      Running Balance · Market (Eq / Cash) &amp; Book (ACB) ({realMode ? 'Real' : 'Nominal'})
+                    <th className="py-2 px-3 text-right whitespace-nowrap">
+                      Non-Reg ({realMode ? 'Real' : 'Nom'})
+                    </th>
+                    <th className="py-2 px-3 text-right whitespace-nowrap">TFSA</th>
+                    <th className="py-2 px-3 text-right whitespace-nowrap">RRSP</th>
+                    <th className="py-2 px-3 text-right whitespace-nowrap">Reserve</th>
+                    <th className="py-2 px-3 text-right whitespace-nowrap">
+                      Total ({realMode ? 'Real' : 'Nom'})
                     </th>
                   </tr>
                 </thead>
@@ -861,9 +867,39 @@ export function ReplayView({
                     const isIncome = tx.type === 'income';
                     const eqVal = realMode ? tx.equitiesReal : tx.equitiesNominal;
                     const cashVal = realMode ? tx.cashReal : tx.cashNominal;
-                    const acbVal = realMode
-                      ? tx.remainingAccounts?.nonRegAcbReal
-                      : tx.remainingAccounts?.nonRegAcbNominal;
+                    const accts = tx.remainingAccounts;
+                    const nonRegVal = accts
+                      ? realMode
+                        ? accts.nonRegReal
+                        : accts.nonRegNominal
+                      : undefined;
+                    const tfsaVal = accts
+                      ? realMode
+                        ? accts.tfsaReal
+                        : accts.tfsaNominal
+                      : undefined;
+                    const rrspVal = accts
+                      ? realMode
+                        ? accts.rrspReal
+                        : accts.rrspNominal
+                      : undefined;
+                    const reserveVal = accts
+                      ? realMode
+                        ? accts.cashReserveReal
+                        : accts.cashReserveNominal
+                      : undefined;
+                    const acbVal = accts
+                      ? realMode
+                        ? accts.nonRegAcbReal
+                        : accts.nonRegAcbNominal
+                      : undefined;
+                    const totalMarketVal =
+                      nonRegVal !== undefined &&
+                      tfsaVal !== undefined &&
+                      rrspVal !== undefined &&
+                      reserveVal !== undefined
+                        ? nonRegVal + tfsaVal + rrspVal + reserveVal
+                        : eqVal + cashVal;
                     const showTooltip = (el: HTMLElement) => {
                       const rect = el.getBoundingClientRect();
                       setHoveredTx({
@@ -1042,38 +1078,6 @@ export function ReplayView({
                                 .join(' · ')}
                             </div>
                           )}
-                          {tx.remainingAccounts && (
-                            <div className="text-[11px] text-slate-400 mt-0.5">
-                              Accounts after: Non-Reg{' '}
-                              {formatCad(
-                                realMode
-                                  ? tx.remainingAccounts.nonRegReal
-                                  : tx.remainingAccounts.nonRegNominal,
-                                true,
-                              )}{' '}
-                              · TFSA{' '}
-                              {formatCad(
-                                realMode
-                                  ? tx.remainingAccounts.tfsaReal
-                                  : tx.remainingAccounts.tfsaNominal,
-                                true,
-                              )}{' '}
-                              · RRSP{' '}
-                              {formatCad(
-                                realMode
-                                  ? tx.remainingAccounts.rrspReal
-                                  : tx.remainingAccounts.rrspNominal,
-                                true,
-                              )}{' '}
-                              · Reserve{' '}
-                              {formatCad(
-                                realMode
-                                  ? tx.remainingAccounts.cashReserveReal
-                                  : tx.remainingAccounts.cashReserveNominal,
-                                true,
-                              )}
-                            </div>
-                          )}
                         </td>
                         <td
                           className={`py-2 px-3 align-top text-right font-semibold whitespace-nowrap ${
@@ -1095,22 +1099,26 @@ export function ReplayView({
                             : formatCad(realMode ? tx.amountReal : tx.amountNominal)}
                         </td>
                         <td className="py-2 px-3 align-top text-right whitespace-nowrap">
-                          <div>
-                            <span className="text-[10px] text-slate-500 mr-1">Mkt</span>
-                            <span className="text-emerald-300">
-                              {formatCad(eqVal, true)}
-                            </span>
-                            <span className="text-slate-500"> / </span>
-                            <span className="text-violet-300">
-                              {formatCad(cashVal, true)}
-                            </span>
+                          <div className="text-pink-300">
+                            {nonRegVal !== undefined ? formatCad(nonRegVal, true) : '—'}
                           </div>
                           {acbVal !== undefined && (
                             <div className="text-[10px] text-slate-400 mt-0.5">
-                              <span className="text-slate-500 mr-1">Book (ACB)</span>
-                              <span>{formatCad(acbVal, true)}</span>
+                              ACB {formatCad(acbVal, true)}
                             </div>
                           )}
+                        </td>
+                        <td className="py-2 px-3 align-top text-right whitespace-nowrap text-teal-300">
+                          {tfsaVal !== undefined ? formatCad(tfsaVal, true) : '—'}
+                        </td>
+                        <td className="py-2 px-3 align-top text-right whitespace-nowrap text-orange-300">
+                          {rrspVal !== undefined ? formatCad(rrspVal, true) : '—'}
+                        </td>
+                        <td className="py-2 px-3 align-top text-right whitespace-nowrap text-sky-300">
+                          {reserveVal !== undefined ? formatCad(reserveVal, true) : '—'}
+                        </td>
+                        <td className="py-2 px-3 align-top text-right whitespace-nowrap font-semibold text-slate-100">
+                          {formatCad(totalMarketVal, true)}
                         </td>
                       </tr>
                     );
