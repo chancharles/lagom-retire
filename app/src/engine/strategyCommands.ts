@@ -110,22 +110,9 @@ export function getEffectiveInitialWaitMonths(params: SimulationParams): number 
 
 export function getTargetEquityWeight(
   params: SimulationParams,
-  monthOffset: number,
+  _monthOffset?: number,
 ): number {
-  if (
-    params.deploymentStrategy !== 'glidepath' ||
-    params.marketTimingStrategy === 'dip_buy_ath_sell'
-  ) {
-    return params.equityTargetPct;
-  }
-  const waitMonths = getEffectiveInitialWaitMonths(params);
-  const elapsed = Math.max(0, monthOffset - waitMonths);
-  const totalMonths = Math.max(1, params.glidepathYears * 12);
-  const progress = Math.min(1, elapsed / totalMonths);
-  return (
-    params.day1EquityPct +
-    (params.equityTargetPct - params.day1EquityPct) * progress
-  );
+  return params.equityTargetPct;
 }
 
 export function rebalancePortfolio(
@@ -507,10 +494,7 @@ export function applyMonthlyDeploymentOnLedger(
     }
   }
 
-  if (
-    params.deploymentStrategy === 'lump_sum' ||
-    params.deploymentStrategy === 'glidepath'
-  ) {
+  if (params.deploymentStrategy === 'lump_sum') {
     return tranchesTriggered;
   }
 
@@ -554,7 +538,7 @@ export function applyMonthlyDeploymentOnLedger(
 }
 
 /**
- * Pure generator for glidepath, annual, or threshold rebalancing trades.
+ * Pure generator for annual or threshold rebalancing trades.
  */
 export function generateRebalanceTradeCommand(input: {
   params: SimulationParams;
@@ -569,19 +553,7 @@ export function generateRebalanceTradeCommand(input: {
   if (expenseOnly || !canRebalance || investableActive <= 1) return null;
 
   const targetEqWeight = getTargetEquityWeight(params, monthOffset);
-  const glidepathTotalMonths = Math.max(1, Math.round(params.glidepathYears * 12));
-  const glidepathInterval = Math.max(1, Math.round(params.glidepathStepMonths));
-  const glidepathElapsed = monthOffset - getEffectiveInitialWaitMonths(params);
-  const doGlidepathStep =
-    params.deploymentStrategy === 'glidepath' &&
-    params.marketTimingStrategy !== 'dip_buy_ath_sell' &&
-    glidepathElapsed >= 1 &&
-    glidepathElapsed <= glidepathTotalMonths &&
-    (glidepathElapsed % glidepathInterval === 0 ||
-      glidepathElapsed === glidepathTotalMonths);
-
   const doRebalance =
-    doGlidepathStep ||
     (params.rebalanceMode === 'annual' && monthOffset % 12 === 0) ||
     (params.rebalanceMode === 'threshold' &&
       Math.abs(equities / investableActive - targetEqWeight) > 0.05);
@@ -595,9 +567,8 @@ export function generateRebalanceTradeCommand(input: {
   return {
     type: rebDiff > 0 ? 'buy' : 'sell',
     amount: Math.abs(rebDiff),
-    reason: doGlidepathStep
-      ? 'Glidepath Step'
-      : params.rebalanceMode === 'annual'
+    reason:
+      params.rebalanceMode === 'annual'
         ? 'Annual Rebalance'
         : 'Threshold Rebalance',
     detail: `Rebalance to ${Math.round(targetEqWeight * 100)}% equities`,

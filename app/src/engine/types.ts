@@ -54,8 +54,7 @@ export type DeploymentStrategy =
   | 'lump_sum'
   | 'all_cash'
   | 'dca'
-  | 'drawdown_tranches'
-  | 'glidepath';
+  | 'drawdown_tranches';
 
 export type WithdrawalStrategy =
   | 'fixed'
@@ -170,8 +169,6 @@ export interface SimulationParams {
   dcaMonths: number;
   dcaStepMonths: number;
   day1EquityPct: number;
-  glidepathYears: number;
-  glidepathStepMonths: number;
   withdrawalStrategy: WithdrawalStrategy;
   cashReserveMode: CashReserveMode;
   bucketDrawdownThreshold: number;

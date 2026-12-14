@@ -26,7 +26,7 @@ export const WITHDRAWAL_STRATEGY_DOCS: Record<WithdrawalStrategy, StrategyDoc> =
     title: 'Fixed Inflation-Adjusted Spending',
     tagline: 'Constant real lifestyle every year, regardless of market swings.',
     howItWorks: [
-      'Withdraws 100% of your inflation-adjusted base spending every month (net of any CPP/OAS).',
+      'Withdraws 100% of your inflation-adjusted base spending every month (net of any CPP/OAS and other pension income).',
       'Under Dynamic Bucket mode, draws from the investable portfolio first and keeps the 5-year cash reserve as a last-resort backstop.',
       'Under Spend-First mode, drains the 5-year cash reserve in Years 1–5 before touching investments.',
     ],
@@ -89,9 +89,9 @@ export const CASH_RESERVE_MODE_DOCS: Record<CashReserveMode, SimpleDoc> = {
 export const DEPLOYMENT_STRATEGY_DOCS: Record<DeploymentStrategy, SimpleDoc> = {
   lump_sum: {
     title: 'Lump Sum to Target Allocation',
-    tagline: 'Adjust from Current Allocation to Target Equity % on Day 1 (or after optional wait).',
+    tagline: 'Adjust from Current Allocation to Target Equity % on Day 1 (or after a configurable wait).',
     summary:
-      'Buys or sells on Day 1 (or after an optional 0–6 month waiting period) to reach your Target Equity / Cash split immediately. Highest historical median wealth, with greater sensitivity to an immediate Year-1 crash.',
+      'Buys or sells on Day 1 — or after a configurable 0–6 month initial wait (default 0 mos) — to reach your Target Equity / Cash split immediately. Highest historical median wealth, with greater sensitivity to an immediate Year-1 crash.',
   },
   all_cash: {
     title: 'Hold Current Allocation (Stay Put)',
@@ -101,21 +101,15 @@ export const DEPLOYMENT_STRATEGY_DOCS: Record<DeploymentStrategy, SimpleDoc> = {
   },
   dca: {
     title: 'Time-Based DCA to Target Allocation',
-    tagline: 'Adjust to Initial Equity Allocation, then phase evenly to Target Equity % over N months.',
+    tagline: 'Adjust to Initial Equity Allocation on Day 1 (or after a configurable wait), then phase evenly to Target Equity %.',
     summary:
-      'After an optional 0–6 month initial wait, buys or sells to reach your Initial Equity Allocation, then phases the remaining gap to your Target Equity Allocation in equal tranches at your chosen step frequency (monthly to annually) over your DCA window (e.g., 24 months), holding non-equity funds in Cash.',
+      'Adjusts to your configurable Initial Equity Allocation on Day 1 — or after a configurable 0–6 month initial wait (default 0 mos) — then phases the remaining gap to your Target Equity Allocation in equal tranches at your chosen step frequency (monthly to annually) over your DCA window (6–48 mos), holding non-equity funds in Cash.',
   },
   drawdown_tranches: {
     title: 'DCA + Dip Acceleration to Target Allocation',
-    tagline: 'Adjust to Initial Equity Allocation (default 40%); DCA to Target + accelerate on dips.',
+    tagline: 'Adjust to Initial Equity Allocation on Day 1 (or after a configurable wait); DCA to Target + accelerate on dips.',
     summary:
-      'After an optional 0–6 month initial wait, buys or sells to reach your Initial Equity Allocation (default 40%) and phases the remaining gap to Target Equity % at your chosen step frequency (monthly to annually) over your window (6–48 mos), while accelerating extra tranches immediately on -10%, -20%, and -30% drawdowns.',
-  },
-  glidepath: {
-    title: 'Rising Equity Glidepath (Initial → Target)',
-    tagline: 'Start at Initial Equity Allocation (default 40%), step up linearly to Target Equity % over N yrs.',
-    summary:
-      'After an optional 0–6 month initial wait, adjusts to your Initial Equity Allocation (default 40% equities / 60% cash), then linearly shifts Cash into Equities toward your Target Equity % over the glidepath duration (default 10 years, e.g. +3.5%/yr from 40% → 75%). Shifts occur automatically at your configured step frequency (monthly to annually), suppressing early Sequence of Returns Risk.',
+      'Adjusts to your configurable Initial Equity Allocation (default 40%) on Day 1 — or after a configurable 0–6 month initial wait (default 0 mos) — then phases the remaining gap to Target Equity % at your chosen step frequency (monthly to annually) over your Dip-Accel window (6–48 mos), while immediately accelerating extra buys on drawdowns from the local peak (-10% invests 1/3, -20% invests 1/2, and -30% invests 100% of the remaining equity gap).',
   },
 };
 
@@ -128,7 +122,7 @@ export const MARKET_TIMING_STRATEGY_DOCS: Record<MarketTimingStrategy, SimpleDoc
   },
   drawdown_exit: {
     title: 'Sell -N% ATH → Timed Re-Entry',
-    tagline: 'Sell all equities on a configurable ATH drop; buy back up to Target Allocation after N months.',
+    tagline: 'Sell all equities on a configurable peak/ATH drop; buy back up to Target Allocation after N months.',
     summary:
       'Monitors drawdown from the selected index peak. Whenever it drops by your chosen trigger (default -10%), sells 100% of equities into cash (earning cash yield) for your chosen wait window (1–36 months), then buys back up to your Target Equity Allocation in equal tranches over your buy-back spread (1–24 months; default 1 mo lump sum) at your chosen step frequency (monthly to annually). The sell trigger is paused during both the wait window and all buy-back spread tranches, so a downturn mid-buy-back will not interrupt or re-sell before the spread finishes. Once the final tranche completes, All-Time High mode re-arms after the index recovers above the -N% threshold, whereas Peak Since Entry resets the reference peak to that final re-entry close and re-arms immediately.',
   },
@@ -151,7 +145,7 @@ export const REBALANCE_MODE_DOCS: Record<RebalanceMode, SimpleDoc> = {
     title: '5% Drift Band',
     tagline: 'Rebalance whenever equity weight drifts > ±5% from Target Allocation.',
     summary:
-      'Checks your active Equities / Cash ratio each month and immediately rebalances back to your Target Equity % whenever equity weight drifts more than 5 percentage points above or below target.',
+      'Checks your active Equities / Cash ratio each step (daily in Daily mode, monthly in Monthly mode) and immediately rebalances back to your Target Equity % whenever equity weight drifts more than 5 percentage points above or below target.',
   },
   none: {
     title: 'No Rebalancing',

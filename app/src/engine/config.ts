@@ -26,7 +26,6 @@ const DEPLOYMENT_STRATEGIES = [
   'all_cash',
   'dca',
   'drawdown_tranches',
-  'glidepath',
 ] as const;
 const WITHDRAWAL_STRATEGIES = [
   'fixed',
@@ -138,8 +137,6 @@ export function parseSimulationParams(raw: unknown): SimulationParams {
     dcaMonths: readFiniteNumber(obj, 'dcaMonths'),
     dcaStepMonths: readFiniteNumber(obj, 'dcaStepMonths'),
     day1EquityPct: readFiniteNumber(obj, 'day1EquityPct'),
-    glidepathYears: readFiniteNumber(obj, 'glidepathYears'),
-    glidepathStepMonths: readFiniteNumber(obj, 'glidepathStepMonths'),
     withdrawalStrategy: readEnumValue<WithdrawalStrategy>(
       obj,
       'withdrawalStrategy',

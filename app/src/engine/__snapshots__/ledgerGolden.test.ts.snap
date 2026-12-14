@@ -265,25 +265,6 @@ exports[`account ledger golden master > monthly-drawdown-tranches is unchanged 1
 }
 `;
 
-exports[`account ledger golden master > monthly-glidepath-threshold is unchanged 1`] = `
-{
-  "depleted": false,
-  "endingTotalReal": 3732339,
-  "snapshotsDigest": "b6ed140b23e13c8b:95701",
-  "transactionsDigest": "6b3fd032663ca657:289582",
-  "txCount": 414,
-  "typeCounts": {
-    "buy": 9,
-    "dividend": 12,
-    "expense_sell": 123,
-    "interest": 12,
-    "sell": 99,
-    "tax": 12,
-    "withdrawal": 147,
-  },
-}
-`;
-
 exports[`account ledger golden master > monthly-guardrails is unchanged 1`] = `
 {
   "depleted": false,

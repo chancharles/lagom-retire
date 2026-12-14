@@ -30,11 +30,17 @@ export {
   getAllStartIndices,
   getAvailableStartYears,
   getCompleteStartIndices,
+  getStrategyCombinationKey,
+  rankFilteredSurvivingResults,
   sortDepletedResults,
   sortSurvivingResults,
+  STRATEGY_COMBINATION_OPTIONS,
   STRATEGY_PRESETS,
+  TOP_PER_COMBINATION_LIMIT,
 } from './strategyOptimizer';
 export type {
   GridSearchEntry,
+  RankedSurvivingResult,
+  StrategyCombinationKey,
   StrategyPresetDefinition,
 } from './strategyOptimizer';

@@ -432,7 +432,7 @@ describe('Full-simulation double-entry replay & projection parity', () => {
     { name: 'monthly-guardrails', ym: '1973-01', patch: { withdrawalStrategy: 'cash_bucket_guardrails' }, expenses: EXPENSES },
     { name: 'monthly-dca', ym: '1999-01', patch: { deploymentStrategy: 'dca', currentEquityPct: 0.2, dcaMonths: 12, dcaStepMonths: 1 }, expenses: EXPENSES },
     { name: 'monthly-drawdown-tranches', ym: '2000-01', patch: { deploymentStrategy: 'drawdown_tranches', currentEquityPct: 0.2 }, expenses: EXPENSES },
-    { name: 'monthly-glidepath-threshold', ym: '1987-01', patch: { deploymentStrategy: 'glidepath', currentEquityPct: 0.3, rebalanceMode: 'threshold' }, expenses: EXPENSES },
+    { name: 'monthly-dca-threshold', ym: '1987-01', patch: { deploymentStrategy: 'dca', currentEquityPct: 0.3, rebalanceMode: 'threshold' }, expenses: EXPENSES },
     { name: 'monthly-cash-bucket-1973', ym: '1973-01', patch: { withdrawalStrategy: 'cash_bucket', cashReserveMode: 'dynamic_bucket' }, expenses: EXPENSES },
     { name: 'monthly-drawdown-exit', ym: '2000-01', patch: { marketTimingStrategy: 'drawdown_exit' }, expenses: EXPENSES },
     { name: 'monthly-dip-buy-ath-sell', ym: '2000-01', patch: { marketTimingStrategy: 'dip_buy_ath_sell' }, expenses: EXPENSES },

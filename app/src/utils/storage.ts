@@ -1,4 +1,8 @@
 import { INITIAL_SIMULATION_PARAMS, parseSimulationParams } from '../engine/config';
+import {
+  getStrategyCombinationKey,
+  TOP_PER_COMBINATION_LIMIT,
+} from '../engine/strategyOptimizer';
 import type {
   GridIndexScope,
   OptimizerEvaluationScope,
@@ -76,6 +80,8 @@ export interface SavedGridSearch {
   survivedCount: number;
   elapsedMs: number;
   survivingTop: YearStrategyResult[];
+  survivingByCombo?: Record<string, YearStrategyResult[]>;
+  survivedCountByCombo?: Record<string, number>;
   depletedTop: YearStrategyResult[];
   runParams: SimulationParams;
   savedAt: string;
@@ -105,6 +111,9 @@ export function loadSavedConfiguration(defaults: SimulationParams): SavedConfigu
       } catch {
         // Ignore malformed schedules saved by an earlier version.
       }
+    }
+    if (saved.deploymentStrategy === 'glidepath') {
+      saved.deploymentStrategy = defaults.deploymentStrategy;
     }
     return {
       params: parseSimulationParams({ ...defaults, ...saved }),
@@ -186,9 +195,13 @@ export function loadSavedGridSearch(): SavedGridSearch | null {
     ) {
       return null;
     }
+    const rawRunParams = obj.runParams as Record<string, unknown>;
+    if (rawRunParams.deploymentStrategy === 'glidepath') {
+      return null;
+    }
     const runParams = parseSimulationParams({
       ...INITIAL_SIMULATION_PARAMS,
-      ...(obj.runParams as Record<string, unknown>),
+      ...rawRunParams,
     });
     const indexScope: GridIndexScope =
       obj.indexScope === 'sp500' ||
@@ -208,13 +221,70 @@ export function loadSavedGridSearch(): SavedGridSearch | null {
       ? (rawPriority as OptimizerPriorityMetric[])
       : ['wealth', 'min_tight_years'];
     const normalizeRows = (rows: unknown[]): YearStrategyResult[] =>
-      rows.map((item) => {
-        const r = item as Record<string, unknown>;
-        return {
-          ...(r as unknown as YearStrategyResult),
-          tightMonths: typeof r.tightMonths === 'number' ? r.tightMonths : 0,
-        };
-      });
+      rows
+        .filter((item) => {
+          const r = item as Record<string, unknown>;
+          return r && typeof r === 'object' && r.deploymentStrategy !== 'glidepath';
+        })
+        .map((item) => {
+          const r = item as Record<string, unknown>;
+          return {
+            ...(r as unknown as YearStrategyResult),
+            tightMonths: typeof r.tightMonths === 'number' ? r.tightMonths : 0,
+          };
+        });
+    const normalizedSurvivingTop = normalizeRows(obj.survivingTop).slice(
+      0,
+      TOP_PER_COMBINATION_LIMIT,
+    );
+
+    const survivingByCombo: Record<string, YearStrategyResult[]> = {};
+    const rawByCombo = obj.survivingByCombo;
+    if (
+      typeof rawByCombo === 'object' &&
+      rawByCombo !== null &&
+      !Array.isArray(rawByCombo)
+    ) {
+      for (const [key, val] of Object.entries(rawByCombo)) {
+        if (key.startsWith('glidepath__') || !Array.isArray(val)) continue;
+        const rows = normalizeRows(val).slice(0, TOP_PER_COMBINATION_LIMIT);
+        if (rows.length > 0) {
+          survivingByCombo[key] = rows;
+        }
+      }
+    } else {
+      for (const row of normalizedSurvivingTop) {
+        const key = getStrategyCombinationKey(
+          row.deploymentStrategy,
+          row.marketTimingStrategy,
+        );
+        const list = survivingByCombo[key] ?? [];
+        if (list.length < TOP_PER_COMBINATION_LIMIT) {
+          list.push(row);
+          survivingByCombo[key] = list;
+        }
+      }
+    }
+
+    const survivedCountByCombo: Record<string, number> = {};
+    const rawCounts = obj.survivedCountByCombo;
+    if (
+      typeof rawCounts === 'object' &&
+      rawCounts !== null &&
+      !Array.isArray(rawCounts)
+    ) {
+      for (const [key, val] of Object.entries(rawCounts)) {
+        if (key.startsWith('glidepath__')) continue;
+        if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+          survivedCountByCombo[key] = val;
+        }
+      }
+    } else {
+      for (const [key, rows] of Object.entries(survivingByCombo)) {
+        survivedCountByCombo[key] = rows.length;
+      }
+    }
+
     return {
       year: obj.year,
       indexScope,
@@ -225,7 +295,9 @@ export function loadSavedGridSearch(): SavedGridSearch | null {
       total: obj.total,
       survivedCount: obj.survivedCount,
       elapsedMs: obj.elapsedMs,
-      survivingTop: normalizeRows(obj.survivingTop),
+      survivingTop: normalizedSurvivingTop,
+      survivingByCombo,
+      survivedCountByCombo,
       depletedTop: normalizeRows(obj.depletedTop),
       runParams,
       savedAt: typeof obj.savedAt === 'string' ? obj.savedAt : '',

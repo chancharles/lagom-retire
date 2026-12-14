@@ -31,8 +31,6 @@
     "dcaMonths": 12,
     "dcaStepMonths": 1,
     "day1EquityPct": 0.05,
-    "glidepathYears": 5,
-    "glidepathStepMonths": 12,
     "withdrawalStrategy": "cash_bucket",
     "cashReserveMode": "dynamic_bucket",
     "bucketDrawdownThreshold": -0.1,

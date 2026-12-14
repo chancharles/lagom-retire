@@ -26,12 +26,15 @@ import {
   getAvailableStartYears,
   getCompleteStartIndices,
   getGauntletCohortSlots,
+  getStrategyCombinationKey,
   isCashStartStrategy,
+  rankFilteredSurvivingResults,
   runHistoricalGauntlet,
   simulateCohort,
   sliceCohortToYears,
   sliceGauntletSummaryToYears,
   sortSurvivingResults,
+  STRATEGY_COMBINATION_OPTIONS,
 } from './simulator';
 import type {
   DailyPoint,
@@ -98,7 +101,7 @@ describe('S&P 500 Simulation Engine', () => {
     expect(gauntlet.survivalRate).toBeGreaterThan(0.8);
 
     const rows = compareStrategies(series, { ...TEST_PARAMS, includePartialHorizon: false });
-    expect(rows.length).toBe(7);
+    expect(rows.length).toBe(6);
     for (const row of rows) {
       expect(row.totalCompleteCount).toBe(59);
       expect(Number.isFinite(row.medianEndingReal)).toBe(true);
@@ -451,7 +454,7 @@ describe('S&P 500 Simulation Engine', () => {
     expect(years[years.length - 1]).toBe(2025);
 
     const configs = buildDeploymentCombinationConfigs(TEST_PARAMS);
-    expect(configs.length).toBe(11);
+    expect(configs.length).toBe(9);
     for (const cfg of configs) {
       expect(cfg.params.simulationGranularity).toBe(TEST_PARAMS.simulationGranularity);
     }
@@ -460,8 +463,8 @@ describe('S&P 500 Simulation Engine', () => {
     const summary1966 = evaluateStrategiesForYear(series, 1966, TEST_PARAMS);
     expect(summary1966.year).toBe(1966);
     expect(summary1966.isPartial).toBe(false);
-    expect(summary1966.totalCount).toBe(11);
-    expect(summary1966.survivedCount + summary1966.depleted.length).toBe(11);
+    expect(summary1966.totalCount).toBe(9);
+    expect(summary1966.survivedCount + summary1966.depleted.length).toBe(9);
     expect(summary1966.survivedCount).toBeGreaterThan(0);
     expect(summary1966.bestStrategy).toEqual(summary1966.surviving[0]);
     for (let i = 0; i < summary1966.surviving.length; i += 1) {
@@ -487,7 +490,7 @@ describe('S&P 500 Simulation Engine', () => {
     expect(summaryDepleted.survivedCount).toBe(0);
     expect(summaryDepleted.surviving.length).toBe(0);
     expect(summaryDepleted.bestStrategy).toBeNull();
-    expect(summaryDepleted.depleted.length).toBe(11);
+    expect(summaryDepleted.depleted.length).toBe(9);
     for (let i = 1; i < summaryDepleted.depleted.length; i += 1) {
       const prevYear = summaryDepleted.depleted[i - 1].depletionYear ?? -1;
       const currYear = summaryDepleted.depleted[i].depletionYear ?? -1;
@@ -502,66 +505,8 @@ describe('S&P 500 Simulation Engine', () => {
       { ...TEST_PARAMS, simulationGranularity: 'daily' },
       dailySeries,
     );
-    expect(summaryDaily.totalCount).toBe(11);
-    expect(summaryDaily.survivedCount + summaryDaily.depleted.length).toBe(11);
-  });
-
-  it('respects day1EquityPct, glidepathYears, and glidepathStepMonths cadence', () => {
-    // Flat 0% equity & 0% cash return so any weight change comes solely from glidepath steps
-    const synthetic: MonthlyPoint[] = Array.from({ length: 25 }, (_, idx) => ({
-      ym: `2000-${String((idx % 12) + 1).padStart(2, '0')}`,
-      year: 2000 + Math.floor(idx / 12),
-      month: (idx % 12) + 1,
-      close: 100,
-      priceReturn: 0,
-      ath: 100,
-      athDate: "2000-01",
-      marketDrawdown: 0,
-    }));
-
-    const baseGlideParams = {
-      ...TEST_PARAMS,
-      horizonYears: 2,
-      annualSpendingCad: 0,
-      cashReserveCad: 0,
-      dividendYield: 0,
-      cashYield: 0,
-      mer: 0,
-      rebalanceMode: 'none' as const,
-      deploymentStrategy: 'glidepath' as const,
-      marketTimingStrategy: 'buy_and_hold' as const,
-      day1EquityPct: 0.4,
-      equityTargetPct: 0.8,
-      glidepathYears: 2,
-    };
-
-    const monthlyGlide = simulateCohort(synthetic, 0, {
-      ...baseGlideParams,
-      glidepathStepMonths: 1,
-    });
-    const annualGlide = simulateCohort(synthetic, 0, {
-      ...baseGlideParams,
-      glidepathStepMonths: 12,
-    });
-
-    const eqWeight = (snap: { equitiesNominal: number; undeployedCashNominal: number }) =>
-      snap.equitiesNominal / (snap.equitiesNominal + snap.undeployedCashNominal);
-
-    // Month 0: both start at 40%
-    expect(eqWeight(monthlyGlide.snapshots[0])).toBeCloseTo(0.4, 6);
-    expect(eqWeight(annualGlide.snapshots[0])).toBeCloseTo(0.4, 6);
-
-    // Month 1: monthly steps up immediately, annual stays at 40%
-    expect(eqWeight(monthlyGlide.snapshots[1])).toBeCloseTo(0.4 + 0.4 / 24, 6);
-    expect(eqWeight(annualGlide.snapshots[1])).toBeCloseTo(0.4, 6);
-
-    // Month 12 (end of Year 1): both are halfway at 60%
-    expect(eqWeight(monthlyGlide.snapshots[12])).toBeCloseTo(0.6, 6);
-    expect(eqWeight(annualGlide.snapshots[12])).toBeCloseTo(0.6, 6);
-
-    // Month 24 (end of Year 2): both reach 80% target
-    expect(eqWeight(monthlyGlide.snapshots[24])).toBeCloseTo(0.8, 6);
-    expect(eqWeight(annualGlide.snapshots[24])).toBeCloseTo(0.8, 6);
+    expect(summaryDaily.totalCount).toBe(9);
+    expect(summaryDaily.survivedCount + summaryDaily.depleted.length).toBe(9);
   });
 
   it('supports custom drawdownExitDropPct and drawdownExitSpreadMonths equal-tranche buy-back up to target allocation', () => {
@@ -1404,11 +1349,11 @@ describe('S&P 500 Simulation Engine', () => {
 
     const entries = buildDeploymentGridEntries(customParams, 2000);
     expect(entries.length).toBeGreaterThan(1000);
-    // First 11 entries must match the current slider baseline
+    // First 9 entries must match the current slider baseline
     expect(entries[0].patch.equityTargetPct).toBe(0.72);
     expect(entries[0].patch.drawdownExitDropPct).toBe(0.12);
-    expect(entries[10].marketTimingStrategy).toBe('dip_buy_ath_sell');
-    expect(entries[10].patch.equityTargetPct).toBe(0.72);
+    expect(entries[8].marketTimingStrategy).toBe('dip_buy_ath_sell');
+    expect(entries[8].patch.equityTargetPct).toBe(0.72);
 
     // Post-1971 grid entries sweep across S&P / NASDAQ equity index splits and Rebalance modes
     const splits = new Set(entries.map((e) => e.patch.nasdaqEquityPct).filter((v) => v !== undefined));
@@ -1688,7 +1633,7 @@ describe('S&P 500 Simulation Engine', () => {
     expect(hasSpreadStep).toBe(true);
   });
 
-  it('supports initialWaitMonths (0-6) for lump_sum, dca, and glidepath while ignoring it for all_cash', () => {
+  it('supports initialWaitMonths (0-6) for lump_sum and dca while ignoring it for all_cash', () => {
     const idx1995 = findIndexByYm(series, '1995-01');
     const dailySeries = buildDailySeries(raw);
 
@@ -1748,35 +1693,7 @@ describe('S&P 500 Simulation Engine', () => {
       dcaTxs.filter((t) => t.reason === 'DCA Tranche').map((t) => t.ym),
     ).toEqual(['1995-10', '1996-04']);
 
-    // 3. Glidepath with 6-month initial wait
-    const glideWait = simulateCohort(
-      series,
-      idx1995,
-      {
-        ...TEST_PARAMS,
-        horizonYears: 3,
-        currentEquityPct: 0,
-        day1EquityPct: 0.4,
-        equityTargetPct: 0.8,
-        deploymentStrategy: 'glidepath',
-        initialWaitMonths: 6,
-        glidepathYears: 2,
-        glidepathStepMonths: 12,
-        marketTimingStrategy: 'buy_and_hold',
-        simulationGranularity: 'monthly',
-      },
-      undefined,
-      { recordTransactions: true },
-    );
-    expect(glideWait.snapshots[5].equitiesNominal).toBe(0);
-    expect(glideWait.snapshots[6].equitiesNominal).toBeGreaterThan(0);
-    expect(
-      (glideWait.transactions ?? []).find(
-        (t) => t.reason === 'Initial Equity Allocation',
-      )?.ym,
-    ).toBe('1995-07');
-
-    // 4. Hold Current Allocation (all_cash) ignores initialWaitMonths
+    // 3. Hold Current Allocation (all_cash) ignores initialWaitMonths
     const allCashWait = simulateCohort(
       series,
       idx1995,
@@ -1952,5 +1869,78 @@ describe('S&P 500 Simulation Engine', () => {
     );
     expect(gridRow.cohortCount).toBe(customAll.length);
     expect(gridRow.endingTotalReal).toBeGreaterThan(0);
+  });
+
+  it('rankFilteredSurvivingResults returns Top 10 overall, preserves overall rank on filter, and flags lower bounds when another combo is capped at 10', () => {
+    expect(STRATEGY_COMBINATION_OPTIONS).toHaveLength(9);
+    expect(getStrategyCombinationKey('dca', 'dip_buy_ath_sell')).toBe('dip_buy_ath_sell');
+    expect(getStrategyCombinationKey('dca', 'drawdown_exit')).toBe('dca__drawdown_exit');
+
+    const makeRow = (
+      id: string,
+      deploymentStrategy: 'lump_sum' | 'dca',
+      marketTimingStrategy: 'buy_and_hold' | 'drawdown_exit',
+      endingTotalReal: number,
+    ) => ({
+      id,
+      label: id,
+      deploymentStrategy,
+      marketTimingStrategy,
+      startYm: '2000-01',
+      endYm: '2020-01',
+      yearsSimulated: 20,
+      isPartial: false,
+      survived: true,
+      depletionYear: null,
+      endingTotalReal,
+      endingTotalNominal: endingTotalReal,
+      minTotalReal: 100_000,
+      tightMonths: 0,
+      maxRealPortfolioDrawdown: -0.2,
+      longestUnderwaterMonths: 12,
+    });
+
+    // Lump Sum + Buy & Hold has 12 surviving strategies (top 10 kept: 2000..1910)
+    const lumpRows = Array.from({ length: 10 }, (_, i) =>
+      makeRow(`ls_${i}`, 'lump_sum', 'buy_and_hold', 2_000_000 - i * 10_000),
+    );
+    // DCA + Drawdown Exit has 2 surviving strategies: one at #1 overall (2_500_000) and one below all 10 Lump Sum rows (1_800_000)
+    const dcaExitRows = [
+      makeRow('dca_best', 'dca', 'drawdown_exit', 2_500_000),
+      makeRow('dca_lower', 'dca', 'drawdown_exit', 1_800_000),
+    ];
+
+    const byCombo = {
+      lump_sum__buy_and_hold: lumpRows,
+      dca__drawdown_exit: dcaExitRows,
+    };
+    const counts = {
+      lump_sum__buy_and_hold: 12,
+      dca__drawdown_exit: 2,
+    };
+
+    const overall = rankFilteredSurvivingResults(byCombo, counts, 'all');
+    expect(overall).toHaveLength(10);
+    expect(overall[0].row.id).toBe('dca_best');
+    expect(overall[0].overallRank).toBe(1);
+    expect(overall[0].isLowerBound).toBe(false);
+    expect(overall[1].row.id).toBe('ls_0');
+    expect(overall[1].overallRank).toBe(2);
+
+    const filteredDcaExit = rankFilteredSurvivingResults(
+      byCombo,
+      counts,
+      'dca__drawdown_exit',
+    );
+    expect(filteredDcaExit).toHaveLength(2);
+    expect(filteredDcaExit[0]).toMatchObject({
+      overallRank: 1,
+      isLowerBound: false,
+    });
+    // dca_lower ranks #12 among merged items, and lump_sum__buy_and_hold has 12 (>10) with its 10th-best (1.91M) > 1.8M
+    expect(filteredDcaExit[1]).toMatchObject({
+      overallRank: 12,
+      isLowerBound: true,
+    });
   });
 });

@@ -67,11 +67,11 @@ describe('simulation.config.json loader & validator', () => {
     };
     expect(() => parseSimulationParams(badOtherIncome)).toThrow(/otherIncomeAnnualCad/);
 
-    const badGlidepathStep = {
+    const badDcaStep = {
       ...INITIAL_SIMULATION_PARAMS,
-      glidepathStepMonths: Number.NaN,
+      dcaStepMonths: Number.NaN,
     };
-    expect(() => parseSimulationParams(badGlidepathStep)).toThrow(/glidepathStepMonths/);
+    expect(() => parseSimulationParams(badDcaStep)).toThrow(/dcaStepMonths/);
 
     const badExitDropPct = {
       ...INITIAL_SIMULATION_PARAMS,

@@ -92,7 +92,7 @@ mise run check      # Runs typecheck + test + build
 ### 3. Simulation Controls, Granularity & Persistence
 - **Simulation Granularity**: Defaults to **By Day** (`"daily"`), placed in a collapsed-by-default section at the top of [`Sidebar.tsx`](app/src/components/Sidebar.tsx). Daily mode evaluates market-timing triggers, drawdowns, and 5%-drift threshold rebalancing on every trading day; **By Month** evaluates at month-end closes.
 - **Strategies**:
-  - **Capital Deployment**: Lump Sum, 100% Cash (Day 1), Time-Based DCA, DCA + Dip Acceleration (`-10/-20/-30%`), and Rising Equity Glidepath.
+  - **Capital Deployment**: Lump Sum, 100% Cash (Day 1), Time-Based DCA, and DCA + Dip Acceleration (`-10/-20/-30%`).
   - **Market Timing**: Buy & Hold, Sell at `-N%` ATH → Timed Re-Entry, and Dip Buy (`-15/-30/-40%`) → ATH Sell (`+15/+30/+40%`).
   - **Withdrawal & Reserve**: Fixed, 5-Yr Cash-Bucket Volatility Shield, Dynamic Guardrails, and Cash-Bucket + Guardrails, paired with `Dynamic Bucket` or `Spend First (Yr 1–5)` reserve modes.
 - **Price-Only Index Caveat**: Both `^GSPC` and `^IXIC` datasets are price-only; use **Equity Dividend Yield Add-Back** (plus **Bond %**, **Cash %**, and **MER %**) to model total returns.

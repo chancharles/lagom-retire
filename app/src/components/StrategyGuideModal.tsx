@@ -31,7 +31,6 @@ const DEPLOYMENT_KEYS: DeploymentStrategy[] = [
   'all_cash',
   'dca',
   'drawdown_tranches',
-  'glidepath',
 ];
 
 const MARKET_TIMING_KEYS: MarketTimingStrategy[] = [
@@ -113,7 +112,7 @@ export function StrategyGuideModal({
           {/* 1. Rebalancing Rules (matches Allocation & Return Modeling in Sidebar) */}
           <section className="space-y-3">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              1. Rebalancing Rules (Equities vs. Bonds)
+              1. Rebalancing Rules (Equities vs. Cash)
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {REBALANCE_KEYS.map((key) => {
@@ -213,78 +212,6 @@ export function StrategyGuideModal({
                     <p className="text-[11px] text-slate-300 leading-relaxed">
                       {doc.summary}
                     </p>
-                    {key === 'glidepath' && (
-                      <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-[11px]">
-                            <span className="text-slate-300">Day 1 Equity Allocation</span>
-                            <span className="font-semibold text-violet-300">
-                              {Math.round(params.day1EquityPct * 100)}%
-                            </span>
-                          </div>
-                          <RangeSlider
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={params.day1EquityPct}
-                            onChange={(value) =>
-                              onChangeParams({
-                                ...params,
-                                day1EquityPct: value,
-                              })
-                            }
-                            ariaLabel="Day 1 Equity Allocation"
-                            accentClassName="accent-violet-500"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-[11px]">
-                            <span className="text-slate-300">Duration</span>
-                            <span className="font-semibold text-violet-300">
-                              {params.glidepathYears}{' '}
-                              {params.glidepathYears === 1 ? 'yr' : 'yrs'}
-                            </span>
-                          </div>
-                          <RangeSlider
-                            min={1}
-                            max={20}
-                            step={1}
-                            value={params.glidepathYears}
-                            onChange={(value) =>
-                              onChangeParams({
-                                ...params,
-                                glidepathYears: value,
-                              })
-                            }
-                            ariaLabel="Duration"
-                            accentClassName="accent-violet-500"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-[11px]">
-                            <span className="text-slate-300">Step Frequency</span>
-                            <span className="font-semibold text-violet-300">
-                              Every {params.glidepathStepMonths}{' '}
-                              {params.glidepathStepMonths === 1 ? 'mo' : 'mos'}
-                            </span>
-                          </div>
-                          <RangeSlider
-                            min={1}
-                            max={12}
-                            step={1}
-                            value={params.glidepathStepMonths}
-                            onChange={(value) =>
-                              onChangeParams({
-                                ...params,
-                                glidepathStepMonths: value,
-                              })
-                            }
-                            ariaLabel="Step Frequency"
-                            accentClassName="accent-violet-500"
-                          />
-                        </div>
-                      </div>
-                    )}
                   </div>
                 );
               })}

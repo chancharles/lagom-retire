@@ -116,6 +116,7 @@ export function Sidebar({
     spending: false,
     allocation: false,
     deployment: true,
+    marketTiming: true,
     drawdown: true,
     scheduledExpenses: true,
   });
@@ -893,9 +894,6 @@ export function Sidebar({
             <option value="drawdown_tranches">
               DCA + Dip Acceleration to Target Allocation
             </option>
-            <option value="glidepath">
-              Rising Equity Glidepath ({Math.round(params.day1EquityPct * 100)}% → {Math.round(params.equityTargetPct * 100)}%)
-            </option>
           </select>
           {isDipBuyAthSell && (
             <p className="text-[11px] text-amber-300/90 leading-snug">
@@ -922,8 +920,7 @@ export function Sidebar({
 
         {!isDipBuyAthSell &&
           (params.deploymentStrategy === 'dca' ||
-            params.deploymentStrategy === 'drawdown_tranches' ||
-            params.deploymentStrategy === 'glidepath') && (() => {
+            params.deploymentStrategy === 'drawdown_tranches') && (() => {
             const deltaPct = Math.round(
               (params.day1EquityPct - params.currentEquityPct) * 100,
             );
@@ -973,6 +970,40 @@ export function Sidebar({
               step={6}
               value={params.dcaMonths}
               onChange={(v) => update('dcaMonths', v)}
+              tooltip={
+                params.deploymentStrategy === 'drawdown_tranches' ? (
+                  <>
+                    <div className="font-semibold text-sky-300 mb-1">
+                      DCA + Dip Acceleration Schedule
+                    </div>
+                    <p>
+                      Phases the remaining equity gap over at most{' '}
+                      <strong className="text-slate-100">{params.dcaMonths} months</strong>{' '}
+                      (at your chosen step frequency) if no dips occur.
+                    </p>
+                    <p className="mt-1.5 font-semibold text-slate-200">
+                      Accelerated buys on drawdown from local peak:
+                    </p>
+                    <ul className="mt-1 space-y-0.5 text-slate-300">
+                      <li>
+                        <strong className="text-emerald-300">-10% drop:</strong> invests{' '}
+                        <strong className="text-slate-100">1/3 (~33%)</strong> of remaining equity gap
+                      </li>
+                      <li>
+                        <strong className="text-emerald-300">-20% drop:</strong> invests{' '}
+                        <strong className="text-slate-100">1/2 (50%)</strong> of remaining equity gap
+                      </li>
+                      <li>
+                        <strong className="text-emerald-300">-30% drop:</strong> invests{' '}
+                        <strong className="text-slate-100">100%</strong> of remaining equity gap (reaches Target Equity)
+                      </li>
+                    </ul>
+                    <p className="mt-1.5 text-[10px] text-slate-400">
+                      Crossing multiple thresholds in one step triggers all crossed tiers together.
+                    </p>
+                  </>
+                ) : undefined
+              }
             />
             <SliderField
               label="Step Frequency"
@@ -986,49 +1017,41 @@ export function Sidebar({
           </div>
         )}
 
-        {!isDipBuyAthSell && params.deploymentStrategy === 'glidepath' && (() => {
-          const totalSteps = Math.max(
-            1,
-            (params.glidepathYears * 12) / Math.max(1, params.glidepathStepMonths),
-          );
-          const stepPct =
-            ((params.equityTargetPct - params.day1EquityPct) * 100) /
-            totalSteps;
-          const sign = stepPct >= 0 ? '+' : '';
-          return (
-            <div className="space-y-2.5 pt-1">
-              <SliderField
-                label="Glidepath Duration"
-                display={`${params.glidepathYears} ${params.glidepathYears === 1 ? 'yr' : 'yrs'}`}
-                min={1}
-                max={20}
-                step={1}
-                value={params.glidepathYears}
-                onChange={(v) => update('glidepathYears', v)}
-              />
-              <SliderField
-                label="Step Frequency"
-                display={formatStepFrequency(params.glidepathStepMonths)}
-                min={1}
-                max={12}
-                step={1}
-                value={params.glidepathStepMonths}
-                onChange={(v) => update('glidepathStepMonths', v)}
-              />
-              <p className="text-[11px] text-slate-400 leading-snug">
-                Shifts {sign}
-                {stepPct.toFixed(1)}% per step from{' '}
-                {Math.round(params.day1EquityPct * 100)}% →{' '}
-                {Math.round(params.equityTargetPct * 100)}% over{' '}
-                {params.glidepathYears}{' '}
-                {params.glidepathYears === 1 ? 'yr' : 'yrs'} (every{' '}
-                {params.glidepathStepMonths}{' '}
-                {params.glidepathStepMonths === 1 ? 'mo' : 'mos'}).
-              </p>
+        {/* Live Deployment Strategy Explanation */}
+        <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-3 space-y-1.5 text-[11px]">
+          <div>
+            <div className="font-semibold text-violet-300">
+              {isDipBuyAthSell
+                ? 'Entry Controlled by Market Timing'
+                : activeDeploymentDoc.title}
             </div>
-          );
-        })()}
+            <div className="text-slate-400 mt-0.5">
+              {isDipBuyAthSell
+                ? 'Dip Buy (-15/-30/-40%) → ATH Sell (+15/+30/+40%) overrides Capital Deployment.'
+                : activeDeploymentDoc.tagline}
+            </div>
+          </div>
+          {!isDipBuyAthSell && (
+            <p className="text-slate-300 leading-relaxed">
+              {activeDeploymentDoc.summary}
+            </p>
+          )}
+        </div>
+      </CollapsibleSection>
 
+      {/* 5. Market Timing & Exit Strategy */}
+      <CollapsibleSection
+        title="Market Timing & Exit Strategy"
+        badge={
+          params.marketTimingStrategy === 'buy_and_hold'
+            ? 'Buy & Hold'
+            : params.marketTimingStrategy === 'drawdown_exit'
+              ? `Sell -${Math.round(params.drawdownExitDropPct * 100)}%`
+              : 'Dip Buy → ATH'
+        }
+        isOpen={openSections.marketTiming}
+        onToggle={() => toggleSection('marketTiming')}
+      >
         <label className="block space-y-1">
           <span className="text-xs text-slate-300">Market Timing / Exit Rule</span>
           <select
@@ -1104,31 +1127,19 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Live Deployment Strategy Explanation */}
-        <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-3 space-y-2 text-[11px]">
+        {/* Live Market Timing Explanation */}
+        <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-3 space-y-1.5 text-[11px]">
           <div>
-            <div className="font-semibold text-violet-300">
-              {isDipBuyAthSell
-                ? 'Entry Controlled by Market Timing'
-                : activeDeploymentDoc.title}
+            <div className="font-semibold text-sky-300">
+              {activeMarketTimingDoc.title}
             </div>
             <div className="text-slate-400 mt-0.5">
-              {isDipBuyAthSell
-                ? 'Dip Buy (-15/-30/-40%) → ATH Sell (+15/+30/+40%) overrides Capital Deployment.'
-                : activeDeploymentDoc.tagline}
+              {activeMarketTimingDoc.tagline}
             </div>
           </div>
-          {!isDipBuyAthSell && (
-            <p className="text-slate-300 leading-relaxed">
-              {activeDeploymentDoc.summary}
-            </p>
-          )}
-          <div className="pt-1.5 border-t border-slate-800/80 text-slate-300 leading-relaxed">
-            <span className="font-semibold text-sky-300">
-              Market Timing ({activeMarketTimingDoc.title}):
-            </span>{' '}
+          <p className="text-slate-300 leading-relaxed">
             {activeMarketTimingDoc.summary}
-          </div>
+          </p>
         </div>
 
         <div className="space-y-1">
@@ -1680,6 +1691,7 @@ interface SliderFieldProps {
   max: number;
   step: number;
   onChange: (value: number) => void;
+  tooltip?: ReactNode;
 }
 
 function SliderField({
@@ -1690,12 +1702,32 @@ function SliderField({
   max,
   step,
   onChange,
+  tooltip,
 }: SliderFieldProps) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs">
-        <span className="text-slate-300">{label}</span>
-        <span className="font-semibold text-emerald-400">{display}</span>
+      <div className="flex justify-between items-center text-xs gap-2">
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="text-slate-300">{label}</span>
+          {tooltip && (
+            <div className="relative group/slider-tip inline-flex items-center shrink-0">
+              <button
+                type="button"
+                className="text-slate-400 hover:text-emerald-300 focus:text-emerald-300 focus:outline-none cursor-help"
+                aria-label={`About ${label}`}
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+              <div
+                role="tooltip"
+                className="pointer-events-none opacity-0 group-hover/slider-tip:opacity-100 group-focus-within/slider-tip:opacity-100 transition-opacity duration-150 fixed sm:absolute left-0 top-full mt-1.5 z-50 w-72 rounded-xl bg-slate-900 border border-slate-700 p-3 shadow-2xl text-[11px] text-slate-200 leading-relaxed"
+              >
+                {tooltip}
+              </div>
+            </div>
+          )}
+        </div>
+        <span className="font-semibold text-emerald-400 shrink-0">{display}</span>
       </div>
       <RangeSlider
         value={value}

@@ -74,20 +74,9 @@ export const STRATEGY_PRESETS: StrategyPresetDefinition[] = [
     },
   },
   {
-    id: 'glidepath_guardrails',
-    label: 'Glidepath + Bucket & Guardrails',
-    description: 'Start defensive (40%→75% over 10y) + Volatility Cash Bucket + 15% Bear-Market Guardrails.',
-    patch: {
-      deploymentStrategy: 'glidepath',
-      withdrawalStrategy: 'cash_bucket_guardrails',
-      cashReserveMode: 'dynamic_bucket',
-      marketTimingStrategy: 'buy_and_hold',
-    },
-  },
-  {
     id: 'drawdown_exit',
     label: 'Sell -10% ATH → Timed Re-Entry',
-    description: 'Sell all equities & bonds on a -10% S&P 500 ATH drop; sit in cash and buy back after N months.',
+    description: 'Sell all equities on a configurable ATH/Peak drop; sit in cash and buy back after N months.',
     patch: {
       deploymentStrategy: 'lump_sum',
       withdrawalStrategy: 'fixed',
@@ -175,8 +164,6 @@ function formatDeploymentLabel(
       return `DCA to Target (${baseParams.dcaMonths}m${baseParams.dcaStepMonths > 1 ? `/${baseParams.dcaStepMonths}m` : ''}${waitSuffix})`;
     case 'drawdown_tranches':
       return `DCA + Dip Accel (${Math.round(baseParams.day1EquityPct * 100)}% Day 1, ${baseParams.dcaMonths}m${baseParams.dcaStepMonths > 1 ? `/${baseParams.dcaStepMonths}m` : ''}${waitSuffix})`;
-    case 'glidepath':
-      return `Glidepath (${Math.round(baseParams.day1EquityPct * 100)}%→${Math.round(baseParams.equityTargetPct * 100)}%, ${baseParams.glidepathYears}y${waitSuffix})`;
   }
 }
 
@@ -212,7 +199,6 @@ export function buildDeploymentCombinationConfigs(
     'all_cash',
     'dca',
     'drawdown_tranches',
-    'glidepath',
   ];
   const timings: MarketTimingStrategy[] = ['buy_and_hold', 'drawdown_exit'];
 
@@ -579,6 +565,157 @@ export function sortDepletedResults(a: YearStrategyResult, b: YearStrategyResult
   return b.maxRealPortfolioDrawdown - a.maxRealPortfolioDrawdown;
 }
 
+export type StrategyCombinationKey =
+  | 'lump_sum__buy_and_hold'
+  | 'all_cash__buy_and_hold'
+  | 'dca__buy_and_hold'
+  | 'drawdown_tranches__buy_and_hold'
+  | 'lump_sum__drawdown_exit'
+  | 'all_cash__drawdown_exit'
+  | 'dca__drawdown_exit'
+  | 'drawdown_tranches__drawdown_exit'
+  | 'dip_buy_ath_sell';
+
+export const TOP_PER_COMBINATION_LIMIT = 10;
+
+export const STRATEGY_COMBINATION_OPTIONS: ReadonlyArray<{
+  key: StrategyCombinationKey;
+  label: string;
+  deploymentStrategy: DeploymentStrategy;
+  marketTimingStrategy: MarketTimingStrategy;
+}> = [
+  {
+    key: 'lump_sum__buy_and_hold',
+    label: 'Lump Sum + Buy & Hold',
+    deploymentStrategy: 'lump_sum',
+    marketTimingStrategy: 'buy_and_hold',
+  },
+  {
+    key: 'all_cash__buy_and_hold',
+    label: 'Hold Current + Buy & Hold',
+    deploymentStrategy: 'all_cash',
+    marketTimingStrategy: 'buy_and_hold',
+  },
+  {
+    key: 'dca__buy_and_hold',
+    label: 'DCA + Buy & Hold',
+    deploymentStrategy: 'dca',
+    marketTimingStrategy: 'buy_and_hold',
+  },
+  {
+    key: 'drawdown_tranches__buy_and_hold',
+    label: 'DCA + Dip Accel + Buy & Hold',
+    deploymentStrategy: 'drawdown_tranches',
+    marketTimingStrategy: 'buy_and_hold',
+  },
+  {
+    key: 'lump_sum__drawdown_exit',
+    label: 'Lump Sum + Drawdown Exit',
+    deploymentStrategy: 'lump_sum',
+    marketTimingStrategy: 'drawdown_exit',
+  },
+  {
+    key: 'all_cash__drawdown_exit',
+    label: 'Hold Current + Drawdown Exit',
+    deploymentStrategy: 'all_cash',
+    marketTimingStrategy: 'drawdown_exit',
+  },
+  {
+    key: 'dca__drawdown_exit',
+    label: 'DCA + Drawdown Exit',
+    deploymentStrategy: 'dca',
+    marketTimingStrategy: 'drawdown_exit',
+  },
+  {
+    key: 'drawdown_tranches__drawdown_exit',
+    label: 'DCA + Dip Accel + Drawdown Exit',
+    deploymentStrategy: 'drawdown_tranches',
+    marketTimingStrategy: 'drawdown_exit',
+  },
+  {
+    key: 'dip_buy_ath_sell',
+    label: 'Dip Buy → ATH Sell',
+    deploymentStrategy: 'lump_sum',
+    marketTimingStrategy: 'dip_buy_ath_sell',
+  },
+];
+
+export function getStrategyCombinationKey(
+  deploymentStrategy: DeploymentStrategy,
+  marketTimingStrategy: MarketTimingStrategy,
+): StrategyCombinationKey {
+  if (marketTimingStrategy === 'dip_buy_ath_sell') {
+    return 'dip_buy_ath_sell';
+  }
+  return `${deploymentStrategy}__${marketTimingStrategy}` as StrategyCombinationKey;
+}
+
+export interface RankedSurvivingResult {
+  row: YearStrategyResult;
+  overallRank: number;
+  isLowerBound: boolean;
+}
+
+/**
+ * Merges per-combination Top-10 buffers and returns either the overall Top 10
+ * or the Top 10 for a selected combination while preserving each row's overall rank.
+ */
+export function rankFilteredSurvivingResults(
+  survivingByCombo: Record<string, YearStrategyResult[]>,
+  survivedCountByCombo: Record<string, number>,
+  filter: 'all' | StrategyCombinationKey,
+  priority: readonly OptimizerPriorityMetric[] = DEFAULT_OPTIMIZER_PRIORITY,
+): RankedSurvivingResult[] {
+  const merged = Object.values(survivingByCombo).flat();
+  if (merged.length === 0) return [];
+
+  const sortedMerged = [...merged].sort((a, b) =>
+    sortSurvivingResults(a, b, priority),
+  );
+
+  if (filter === 'all') {
+    return sortedMerged
+      .slice(0, TOP_PER_COMBINATION_LIMIT)
+      .map((row, idx) => ({
+        row,
+        overallRank: idx + 1,
+        isLowerBound: false,
+      }));
+  }
+
+  const comboRows = [...(survivingByCombo[filter] ?? [])]
+    .sort((a, b) => sortSurvivingResults(a, b, priority))
+    .slice(0, TOP_PER_COMBINATION_LIMIT);
+
+  const rankById = new Map<string, number>();
+  sortedMerged.forEach((item, idx) => {
+    rankById.set(item.id, idx + 1);
+  });
+
+  const cappedOtherCombos = Object.entries(survivedCountByCombo)
+    .filter(
+      ([key, count]) =>
+        key !== filter &&
+        count > TOP_PER_COMBINATION_LIMIT &&
+        (survivingByCombo[key]?.length ?? 0) >= TOP_PER_COMBINATION_LIMIT,
+    )
+    .map(([key]) => {
+      const sortedOther = [...(survivingByCombo[key] ?? [])].sort((a, b) =>
+        sortSurvivingResults(a, b, priority),
+      );
+      return sortedOther[TOP_PER_COMBINATION_LIMIT - 1];
+    })
+    .filter((item): item is YearStrategyResult => item !== undefined);
+
+  return comboRows.map((row) => {
+    const overallRank = rankById.get(row.id) ?? 1;
+    const isLowerBound = cappedOtherCombos.some(
+      (tenthItem) => sortSurvivingResults(tenthItem, row, priority) < 0,
+    );
+    return { row, overallRank, isLowerBound };
+  });
+}
+
 export interface GridSearchEntry {
   id: string;
   label: string;
@@ -615,9 +752,6 @@ function formatGridEntryLabel(p: SimulationParams): string {
       break;
     case 'drawdown_tranches':
       depLabel = `DCA+Dip (${day1Pct}%→${eqPct}%, ${p.dcaMonths}m${p.dcaStepMonths > 1 ? `/${p.dcaStepMonths}m` : ''}${waitTag})`;
-      break;
-    case 'glidepath':
-      depLabel = `Glidepath (${day1Pct}%→${eqPct}%, ${p.glidepathYears}y/${p.glidepathStepMonths}m${waitTag})`;
       break;
   }
 
@@ -694,15 +828,12 @@ export function buildDeploymentGridEntries(
     }
     if (
       timing !== 'dip_buy_ath_sell' &&
-      (dep === 'dca' || dep === 'drawdown_tranches' || dep === 'glidepath')
+      (dep === 'dca' || dep === 'drawdown_tranches')
     ) {
       parts.push(`d1:${Math.round(merged.day1EquityPct * 100)}`);
     }
     if (timing !== 'dip_buy_ath_sell' && (dep === 'dca' || dep === 'drawdown_tranches')) {
       parts.push(`dca:${merged.dcaMonths}`, `dcas:${merged.dcaStepMonths}`);
-    }
-    if (timing !== 'dip_buy_ath_sell' && dep === 'glidepath') {
-      parts.push(`gy:${merged.glidepathYears}`, `gs:${merged.glidepathStepMonths}`);
     }
     if (timing !== 'buy_and_hold') {
       parts.push(`idx:${merged.athTriggerIndex}`, `ref:${merged.drawdownReference}`);
@@ -747,7 +878,7 @@ export function buildDeploymentGridEntries(
         ? 'nasdaq'
         : baseParams.athTriggerIndex;
 
-  // Phase 1: Always evaluate the user's current slider values first (11 baseline combos)
+  // Phase 1: Always evaluate the user's current slider values first (9 baseline combos)
   for (const cfg of buildDeploymentCombinationConfigs(baseParams)) {
     addEntry({
       deploymentStrategy: cfg.deploymentStrategy,
@@ -759,8 +890,6 @@ export function buildDeploymentGridEntries(
       day1EquityPct: baseParams.day1EquityPct,
       dcaMonths: baseParams.dcaMonths,
       dcaStepMonths: baseParams.dcaStepMonths,
-      glidepathYears: baseParams.glidepathYears,
-      glidepathStepMonths: baseParams.glidepathStepMonths,
       drawdownExitDropPct: baseParams.drawdownExitDropPct,
       drawdownExitReentryMonths: baseParams.drawdownExitReentryMonths,
       drawdownExitSpreadMonths: baseParams.drawdownExitSpreadMonths,
@@ -878,34 +1007,6 @@ export function buildDeploymentGridEntries(
     }
   }
 
-  const glideYearsOptions = [3, 5, 10, 15, 20];
-  const glideStepsOptions = [1, 3, 6, 12];
-  for (const equityTargetPct of dcaEqTargets) {
-    for (const nasdaqEquityPct of p34Splits) {
-      for (const rebalanceMode of getRebModes(equityTargetPct)) {
-        for (const initialWaitMonths of p2WaitOptions) {
-          for (const day1EquityPct of day1Options) {
-            for (const glidepathYears of glideYearsOptions) {
-              for (const glidepathStepMonths of glideStepsOptions) {
-                addEntry({
-                  deploymentStrategy: 'glidepath',
-                  marketTimingStrategy: 'buy_and_hold',
-                  equityTargetPct,
-                  nasdaqEquityPct,
-                  rebalanceMode,
-                  initialWaitMonths,
-                  day1EquityPct,
-                  glidepathYears,
-                  glidepathStepMonths,
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
   // Phase 3: Lump Sum & Hold Current with Drawdown Exit across exit sliders
   const exitEqTargets = [0.2, 0.4, 0.6, 0.8, 1.0];
   const exitDrops = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4];
@@ -954,7 +1055,7 @@ export function buildDeploymentGridEntries(
     }
   }
 
-  // Phase 4: DCA, DCA+Dip, Glidepath with Drawdown Exit
+  // Phase 4: DCA, DCA+Dip with Drawdown Exit
   const p4EqTargets = [0.4, 0.6, 0.8, 1.0];
   const p4Day1Options = [0, 0.4, 0.8];
   const p4Drops = [0.1, 0.2, 0.3];
@@ -996,48 +1097,6 @@ export function buildDeploymentGridEntries(
                               drawdownReference,
                             });
                           }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  for (const equityTargetPct of p4EqTargets) {
-    for (const nasdaqEquityPct of p34Splits) {
-      for (const rebalanceMode of getP4RebModes(equityTargetPct)) {
-        for (const initialWaitMonths of p4InitialWaits) {
-          for (const day1EquityPct of p4Day1Options) {
-            for (const glidepathYears of [5, 10, 20]) {
-              for (const glidepathStepMonths of [1, 12]) {
-                for (const drawdownExitDropPct of p4Drops) {
-                  for (const drawdownExitReentryMonths of p4Waits) {
-                    for (const [drawdownExitSpreadMonths, drawdownExitSpreadStepMonths] of p4SpreadPairs) {
-                      for (const athTriggerIndex of athIndices) {
-                        for (const drawdownReference of peakRefs) {
-                          addEntry({
-                            deploymentStrategy: 'glidepath',
-                            marketTimingStrategy: 'drawdown_exit',
-                            equityTargetPct,
-                            nasdaqEquityPct,
-                            rebalanceMode,
-                            initialWaitMonths,
-                            day1EquityPct,
-                            glidepathYears,
-                            glidepathStepMonths,
-                            drawdownExitDropPct,
-                            drawdownExitReentryMonths,
-                            drawdownExitSpreadMonths,
-                            drawdownExitSpreadStepMonths,
-                            athTriggerIndex,
-                            drawdownReference,
-                          });
                         }
                       }
                     }
