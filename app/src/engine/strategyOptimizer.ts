@@ -716,6 +716,58 @@ export function rankFilteredSurvivingResults(
   });
 }
 
+export interface SortedCombinationFilterOption {
+  key: StrategyCombinationKey;
+  label: string;
+  deploymentStrategy: DeploymentStrategy;
+  marketTimingStrategy: MarketTimingStrategy;
+  count: number;
+  bestRank: number | null;
+  isLowerBound: boolean;
+}
+
+/**
+ * Returns the 9 Strategy + Exit Strategy filter options sorted by the highest
+ * (best) overall rank achieved by each combination (combinations with no
+ * surviving entries placed last in their default order).
+ */
+export function getSortedCombinationFilterOptions(
+  survivingByCombo: Record<string, YearStrategyResult[]>,
+  survivedCountByCombo: Record<string, number>,
+  priority: readonly OptimizerPriorityMetric[] = DEFAULT_OPTIMIZER_PRIORITY,
+): SortedCombinationFilterOption[] {
+  return STRATEGY_COMBINATION_OPTIONS.map((opt, origIdx) => {
+    const bestEntry = rankFilteredSurvivingResults(
+      survivingByCombo,
+      survivedCountByCombo,
+      opt.key,
+      priority,
+    )[0];
+    const count =
+      survivedCountByCombo[opt.key] ?? (survivingByCombo[opt.key]?.length ?? 0);
+    return {
+      key: opt.key,
+      label: opt.label,
+      deploymentStrategy: opt.deploymentStrategy,
+      marketTimingStrategy: opt.marketTimingStrategy,
+      count,
+      bestRank: bestEntry ? bestEntry.overallRank : null,
+      isLowerBound: bestEntry ? bestEntry.isLowerBound : false,
+      origIdx,
+    };
+  })
+    .sort((a, b) => {
+      if (a.bestRank !== null && b.bestRank !== null) {
+        if (a.bestRank !== b.bestRank) return a.bestRank - b.bestRank;
+        return a.origIdx - b.origIdx;
+      }
+      if (a.bestRank !== null) return -1;
+      if (b.bestRank !== null) return 1;
+      return a.origIdx - b.origIdx;
+    })
+    .map(({ origIdx: _origIdx, ...option }) => option);
+}
+
 export interface GridSearchEntry {
   id: string;
   label: string;

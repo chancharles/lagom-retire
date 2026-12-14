@@ -31,6 +31,7 @@ import {
   getCompleteStartIndices,
   getAvailableStartYears,
   getStartingInvestableCad,
+  getSortedCombinationFilterOptions,
   getStrategyCombinationKey,
   rankFilteredSurvivingResults,
   sortDepletedResults,
@@ -852,6 +853,11 @@ export function StrategyOptimizerModal({
     comboFilter,
     rankingPriority,
   );
+  const sortedComboOptions = getSortedCombinationFilterOptions(
+    activeSurvivingByCombo,
+    activeSurvivedCountByCombo,
+    rankingPriority,
+  );
   const selectedComboLabel =
     comboFilter === 'all'
       ? null
@@ -1544,14 +1550,14 @@ export function StrategyOptimizerModal({
                   <option value="all">
                     All Combinations ({summary.survivedCount.toLocaleString()})
                   </option>
-                  {STRATEGY_COMBINATION_OPTIONS.map((opt) => {
-                    const count = activeSurvivedCountByCombo[opt.key] ?? 0;
-                    return (
-                      <option key={opt.key} value={opt.key}>
-                        {opt.label} ({count.toLocaleString()})
-                      </option>
-                    );
-                  })}
+                  {sortedComboOptions.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.bestRank !== null
+                        ? `#${opt.bestRank}${opt.isLowerBound ? '+' : ''} · `
+                        : ''}
+                      {opt.label} ({opt.count.toLocaleString()})
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>

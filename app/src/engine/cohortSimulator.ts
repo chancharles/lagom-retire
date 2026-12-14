@@ -361,6 +361,7 @@ interface StepMonthContext {
   reentrySpreadWaitMonths: number;
   drawdownExitArmed: boolean;
   hasReentered: boolean;
+  dipAccelDeploymentComplete: boolean;
   dipBuyAthSellState: DipBuyAthSellState;
   params: SimulationParams;
   nasdaqLookup?: NasdaqLookup;
@@ -380,6 +381,7 @@ interface StepMonthOutput {
   reentrySpreadWaitMonths: number;
   drawdownExitArmed: boolean;
   hasReentered: boolean;
+  dipAccelDeploymentComplete: boolean;
   dipBuyAthSellState: DipBuyAthSellState;
   snapshot: MonthlySnapshot;
   depleted: boolean;
@@ -399,6 +401,7 @@ function stepSingleMonth(ctx: StepMonthContext): StepMonthOutput {
     reentrySpreadWaitMonths,
     drawdownExitArmed,
     hasReentered,
+    dipAccelDeploymentComplete,
     dipBuyAthSellState,
   } = ctx;
 
@@ -484,7 +487,7 @@ function stepSingleMonth(ctx: StepMonthContext): StepMonthOutput {
   const refName = useLocalPeak ? 'Peak' : 'ATH';
   const exitPrefix = useLocalPeak ? 'Peak Drawdown Exit' : 'ATH Drawdown Exit';
 
-  if (params.marketTimingStrategy === 'drawdown_exit') {
+  if (params.marketTimingStrategy === 'drawdown_exit' && dipAccelDeploymentComplete) {
     const exitThreshold = getDrawdownExitThreshold(params);
     const spreadStep = Math.max(
       1,
@@ -627,6 +630,29 @@ function stepSingleMonth(ctx: StepMonthContext): StepMonthOutput {
     hasReentered,
   );
 
+  if (!dipAccelDeploymentComplete && params.deploymentStrategy === 'drawdown_tranches') {
+    const waitM = getEffectiveInitialWaitMonths(params);
+    const targetEq = Math.max(0, Math.min(1, params.equityTargetPct));
+    const eqGap = Math.abs(ledger.totalInvestable * targetEq - ledger.equities);
+    if (
+      monthOffset >= waitM + params.dcaMonths ||
+      tranchesTriggered >= 3 ||
+      (monthOffset >= waitM && eqGap <= 0.01)
+    ) {
+      dipAccelDeploymentComplete = true;
+      if (params.marketTimingStrategy === 'drawdown_exit') {
+        const exitThreshold = getDrawdownExitThreshold(params);
+        if (useLocalPeak) {
+          triggerLocalPeak = triggerClose;
+          triggerLocalPeakDate = point.ym;
+          drawdownExitArmed = true;
+        } else {
+          drawdownExitArmed = triggerDrawdown > exitThreshold;
+        }
+      }
+    }
+  }
+
   const waitMonths = getEffectiveInitialWaitMonths(params);
   const canRebalance =
     reentryMonthsRemaining + reentrySpreadRemaining === 0 &&
@@ -665,6 +691,7 @@ function stepSingleMonth(ctx: StepMonthContext): StepMonthOutput {
     reentrySpreadWaitMonths,
     drawdownExitArmed,
     hasReentered,
+    dipAccelDeploymentComplete,
     dipBuyAthSellState,
     snapshot: cashflowOut.snapshot,
     depleted: cashflowOut.depleted,
@@ -727,6 +754,11 @@ function simulateCohortDaily(
   let reentrySpreadMonthsRemaining = 0;
   let reentrySpreadDaysUntilNext = 0;
   let hasReentered = false;
+  const initialWaitForDipDaily = getEffectiveInitialWaitMonths(params);
+  let dipAccelDeploymentComplete =
+    params.deploymentStrategy !== 'drawdown_tranches' ||
+    (initialWaitForDipDaily === 0 &&
+      Math.abs(params.day1EquityPct - params.equityTargetPct) <= 1e-9);
   const nasdaqLookup = options?.nasdaqLookup;
   const startNdxDay =
     nasdaqLookup?.dailyByDate.get(startDay.date) ??
@@ -912,7 +944,7 @@ function simulateCohortDaily(
     const exitPrefix = useLocalPeak ? 'Peak Drawdown Exit' : 'ATH Drawdown Exit';
 
     const approxMonthOffset = monthOffset + (day.isMonthEnd ? 1 : dayInMonth / daysInMonth);
-    if (params.marketTimingStrategy === 'drawdown_exit') {
+    if (params.marketTimingStrategy === 'drawdown_exit' && dipAccelDeploymentComplete) {
       const exitThreshold = getDrawdownExitThreshold(params);
       const spreadStep = Math.max(
         1,
@@ -1156,6 +1188,28 @@ function simulateCohortDaily(
         hasReentered,
       );
 
+      if (!dipAccelDeploymentComplete && params.deploymentStrategy === 'drawdown_tranches') {
+        const targetEq = Math.max(0, Math.min(1, params.equityTargetPct));
+        const eqGap = Math.abs(ledger.totalInvestable * targetEq - ledger.equities);
+        if (
+          monthOffset >= waitMonthsDaily + params.dcaMonths ||
+          tranchesTriggered >= 3 ||
+          (monthOffset >= waitMonthsDaily && eqGap <= 0.01)
+        ) {
+          dipAccelDeploymentComplete = true;
+          if (params.marketTimingStrategy === 'drawdown_exit') {
+            const exitThreshold = getDrawdownExitThreshold(params);
+            if (useLocalPeak) {
+              triggerLocalPeak = triggerClose;
+              triggerLocalPeakDate = day.date;
+              drawdownExitArmed = true;
+            } else {
+              drawdownExitArmed = triggerDrawdown > exitThreshold;
+            }
+          }
+        }
+      }
+
       const canRebalanceMonthEnd =
         reentryDaysRemaining + reentrySpreadMonthsRemaining === 0 &&
         monthOffset >= waitMonthsDaily &&
@@ -1332,6 +1386,11 @@ export function simulateCohort(
   let reentrySpreadRemaining = 0;
   let reentrySpreadWaitMonths = 0;
   let hasReentered = false;
+  const initialWaitForDipMonthly = getEffectiveInitialWaitMonths(params);
+  let dipAccelDeploymentComplete =
+    params.deploymentStrategy !== 'drawdown_tranches' ||
+    (initialWaitForDipMonthly === 0 &&
+      Math.abs(params.day1EquityPct - params.equityTargetPct) <= 1e-9);
   const nasdaqLookup = options?.nasdaqLookup;
   const startNdxPt = nasdaqLookup?.monthlyByYm.get(startPoint.ym);
   const useStartNdxTrigger =
@@ -1433,6 +1492,7 @@ export function simulateCohort(
       reentrySpreadWaitMonths,
       drawdownExitArmed,
       hasReentered,
+      dipAccelDeploymentComplete,
       dipBuyAthSellState,
       params,
       nasdaqLookup,
@@ -1451,6 +1511,7 @@ export function simulateCohort(
     reentrySpreadWaitMonths = out.reentrySpreadWaitMonths;
     drawdownExitArmed = out.drawdownExitArmed;
     hasReentered = out.hasReentered;
+    dipAccelDeploymentComplete = out.dipAccelDeploymentComplete;
     dipBuyAthSellState = out.dipBuyAthSellState;
 
     const snap = out.snapshot;

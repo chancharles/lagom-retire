@@ -999,7 +999,7 @@ export function Sidebar({
                       </li>
                     </ul>
                     <p className="mt-1.5 text-[10px] text-slate-400">
-                      Crossing multiple thresholds in one step triggers all crossed tiers together.
+                      Crossing multiple thresholds in one step triggers all crossed tiers together. If paired with Sell at -N% ATH, the exit rule is deferred until deployment finishes so dip buys run uninterrupted.
                     </p>
                   </>
                 ) : undefined
@@ -1126,6 +1126,13 @@ export function Sidebar({
             )}
           </div>
         )}
+
+        {params.deploymentStrategy === 'drawdown_tranches' &&
+          params.marketTimingStrategy === 'drawdown_exit' && (
+            <p className="text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-500/25 rounded-lg px-2.5 py-2 leading-snug">
+              Sell at -{Math.round(params.drawdownExitDropPct * 100)}% is deferred while DCA + Dip Acceleration is deploying, so dip buys execute uninterrupted; it arms once deployment completes.
+            </p>
+          )}
 
         {/* Live Market Timing Explanation */}
         <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-3 space-y-1.5 text-[11px]">

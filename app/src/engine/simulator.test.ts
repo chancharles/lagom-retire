@@ -26,6 +26,7 @@ import {
   getAvailableStartYears,
   getCompleteStartIndices,
   getGauntletCohortSlots,
+  getSortedCombinationFilterOptions,
   getStrategyCombinationKey,
   isCashStartStrategy,
   rankFilteredSurvivingResults,
@@ -1942,5 +1943,102 @@ describe('S&P 500 Simulation Engine', () => {
       overallRank: 12,
       isLowerBound: true,
     });
+
+    // getSortedCombinationFilterOptions orders by highest overall rank (#1, then #2, then 0-surviving combos)
+    const sortedOptions = getSortedCombinationFilterOptions(byCombo, counts);
+    expect(sortedOptions[0]).toMatchObject({
+      key: 'dca__drawdown_exit',
+      bestRank: 1,
+      isLowerBound: false,
+      count: 2,
+    });
+    expect(sortedOptions[1]).toMatchObject({
+      key: 'lump_sum__buy_and_hold',
+      bestRank: 2,
+      isLowerBound: false,
+      count: 12,
+    });
+    expect(sortedOptions.slice(2).every((opt) => opt.bestRank === null)).toBe(true);
+  });
+
+  it('defers drawdown_exit until DCA + Dip Acceleration finishes deploying, then arms for subsequent drops (monthly & daily)', () => {
+    const closes = [100, 85, 75, 65, 100, 78, ...Array(19).fill(80)];
+    let runningAth = 0;
+    let athDate = '2000-01';
+    const syntheticMonthly: MonthlyPoint[] = closes.map((close, idx) => {
+      const ym = `${2000 + Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`;
+      if (close > runningAth) {
+        runningAth = close;
+        athDate = ym;
+      }
+      const prevClose = idx === 0 ? close : closes[idx - 1];
+      return {
+        ym,
+        year: 2000 + Math.floor(idx / 12),
+        month: (idx % 12) + 1,
+        close,
+        priceReturn: idx === 0 ? 0 : close / prevClose - 1,
+        ath: runningAth,
+        athDate,
+        marketDrawdown: runningAth > 0 ? close / runningAth - 1 : 0,
+      };
+    });
+
+    const syntheticDaily: DailyPoint[] = syntheticMonthly.map((m) => ({
+      date: `${m.ym}-28`,
+      ym: m.ym,
+      year: m.year,
+      month: m.month,
+      close: m.close,
+      priceReturn: m.priceReturn,
+      ath: m.ath,
+      athDate: m.athDate,
+      marketDrawdown: m.marketDrawdown,
+      isMonthEnd: true,
+      daysInMonth: 1,
+    }));
+
+    for (const granularity of ['monthly', 'daily'] as const) {
+      const res = simulateCohort(
+        syntheticMonthly,
+        0,
+        {
+          ...TEST_PARAMS,
+          horizonYears: 2,
+          annualSpendingCad: 0,
+          cashReserveCad: 0,
+          dividendYield: 0,
+          cashYield: 0,
+          mer: 0,
+          rebalanceMode: 'none',
+          currentEquityPct: 0,
+          day1EquityPct: 0.4,
+          equityTargetPct: 0.8,
+          deploymentStrategy: 'drawdown_tranches',
+          initialWaitMonths: 0,
+          dcaMonths: 24,
+          dcaStepMonths: 1,
+          marketTimingStrategy: 'drawdown_exit',
+          drawdownReference: 'local_peak',
+          drawdownExitDropPct: 0.2,
+          drawdownExitReentryMonths: 3,
+          drawdownExitSpreadMonths: 1,
+          simulationGranularity: granularity,
+        },
+        granularity === 'daily' ? syntheticDaily : undefined,
+        { recordTransactions: true },
+      );
+
+      const txs = res.transactions ?? [];
+      // All 3 Dip Accel tiers must execute during deployment without being interrupted by -20% exit
+      expect(txs.some((t) => t.reason === 'Dip Accel (-10%)' && t.ym === '2000-02')).toBe(true);
+      expect(txs.some((t) => t.reason === 'Dip Accel (-20%)' && t.ym === '2000-03')).toBe(true);
+      expect(txs.some((t) => t.reason === 'Dip Accel (-30%)' && t.ym === '2000-04')).toBe(true);
+      expect(txs.some((t) => t.reason.includes('Drawdown Exit') && t.ym <= '2000-04')).toBe(false);
+
+      // After deployment completes at 2000-04, Peak climbs to 100 in 2000-05 and drops -22% to 78 in 2000-06
+      const exitTx = txs.find((t) => t.reason.startsWith('Peak Drawdown Exit (-20%)'));
+      expect(exitTx?.ym).toBe('2000-06');
+    }
   });
 });
